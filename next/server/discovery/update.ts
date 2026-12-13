@@ -1,12 +1,52 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { dayMs,mainlandTime } from '../../shared/mainland-session.ts';
-import { secondaryBatch } from './secondary.ts';
+import { dayMs,mainlandLastClosedDate,mainlandTime } from '../../shared/mainland-session.ts';
+import { indexBatch,secondaryBatch } from './secondary.ts';
 import { loadCalendar } from './calendar.ts';
 import { benchmarkIds } from './factors.ts';
 import { type MarketBook,buildSnapshot,type Directory } from './book.ts';
 import { type Field,syncFields,orderedIds,fetchField } from './feed.ts';
-import { type MarketLoadOptions,loadUniverse,loadHistory,loadCloses,DataError } from './sources.ts';
+import { type History,closedCutoff,type MarketLoadOptions,loadUniverse,loadHistory,loadCloses,DataError } from './sources.ts';
+
+export function mergeHistory(existing:History|undefined,replacement:History,adjusted=false):History {
+  if(!existing?.rows.length || existing.rows[0].day>=replacement.rows[0].day)return replacement;
+  const start=replacement.rows[0].day;
+  const old=existing.rows.filter(r=>r.day<start);
+  if(!old.length)return replacement;
+  if(adjusted) {
+    // Rebase only when the overlapping source has a consistent scale.
+    const map=new Map(existing.rows.map(r=>[r.day,r]));
+    const ratios=replacement.rows.slice(0,6).map(r=>r.close/(map.get(r.day)?.close??0));
+    const ratio=ratios[0];
+    if(!Number.isFinite(ratio)||ratio<.02||ratio>50 || ratios.length<4 ||
+      ratios.some(v=>!Number.isFinite(v)||Math.abs(v/ratio-1)>.002))return replacement;
+    const rebase=(v:number)=>+(v*ratio).toFixed(7);
+    for(const [i,r] of old.entries())old[i]={...r,open:rebase(r.open),close:rebase(r.close),low:rebase(r.low),high:rebase(r.high)};
+  }
+  return {...replacement,rows:[...old,...replacement.rows],total:old.length+replacement.total};
+}
+async function updateIndices(book:MarketBook,day:string,options:MarketLoadOptions) {
+  const inv=book.inventory();
+  const due=benchmarkIds.filter(id=>inv.get(id)?.raw!==day);
+  for(let i=0;i<due.length;i+=2) {
+    const ids=due.slice(i,i+2);
+    const annual=ids.some(id=>!inv.has(id)||(inv.get(id)?.raw??'')<new Date(Date.parse(day)-55*dayMs).toISOString().slice(0,10));
+    const from=annual?'2021-01-01':new Date(Date.parse(day)-60*dayMs).toISOString().slice(0,10);
+    if(i)await sleep(2400,undefined,{signal:options.signal});
+    try {
+      const batch=await indexBatch(ids,day,options,from);
+      for(const [id,value] of batch){
+        if(value.rows.at(-1)?.day!==day)continue;
+        const prior=book.packet(id).history?.value;
+        if(!annual && prior && !value.rows.some(r=>r.day===prior.rows.at(-1)?.day))continue;
+        book.save({id,history:{received:new Date().toISOString(),value:mergeHistory(prior,value)}});
+      }
+    }catch(e) {
+      options.signal?.throwIfAborted();
+      if(e instanceof DataError || !i)break;
+    }
+  }
+}
 
 export const slots = [70,520,545,960,1020,1110,1245,1350];
 export function slotAt(time:number) {
@@ -68,9 +108,8 @@ async function fillGaps(book:MarketBook,ids:string[],day:string,options:MarketLo
       for(const [id,q] of data) {
         const existing=book.packet(id);
         if(q.history?.value.rows.at(-1)?.day!==day)continue;
-        const start=q.history.value.rows[0].day;
-        const older=existing.history?.value.rows.filter(r=>r.day<start) ?? [];
-        q.history.value.rows=[...older,...q.history.value.rows];
+        q.history.value=mergeHistory(existing.history?.value,q.history.value);
+        if(q.adjusted)q.adjusted.value=mergeHistory(existing.adjusted?.value,q.adjusted.value,true);
         book.save({...existing,...q});
         recovered++;
       }
@@ -83,7 +122,7 @@ async function fillGaps(book:MarketBook,ids:string[],day:string,options:MarketLo
   return recovered;
 }
 export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
-  const run=randomUUID(),start=new Date(),startedAt=start.toISOString();
+  const run=randomUUID(),start=o.now??new Date(),startedAt=start.toISOString();
   let success=0,expected=0,failed=0,bulk=0;
   const status=(note:string)=>book.status({phase:'loading',startedAt,updatedAt:new Date().toISOString(),note,completed:success,expected});
   book.db.prepare('INSERT INTO runs(id,started,state) VALUES(?,?,?)').run(run,startedAt,'running');
@@ -99,9 +138,39 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
       try {book.calendar([await loadCalendar(o)]);book.set('calendarChecked',today);}
       catch{ o.signal?.throwIfAborted(); }
     }
-    const main=await loadHistory('sh000001',o);
-    const day=main.rows.at(-1)!.day;
     const existing=book.info();
+    const expectedSession=mainlandLastClosedDate(+start);
+    if(existing?.complete && expectedSession===existing.day && book.get<string>('verified')===existing.day &&
+      !existing.problems.length) {finish('ready','最新收盘已完成核对');return;}
+    let main:History,secondary=false;
+    try {
+      main=await loadHistory('sh000001',o);
+    }catch{
+      o.signal?.throwIfAborted();
+      secondary=true;
+      const cutoff=closedCutoff(start);
+      const anchor=existing?.day??'2021-01-01';
+      const from=existing?new Date(Date.parse(anchor)-30*dayMs).toISOString().slice(0,10):anchor;
+      const pair=await indexBatch(['sh000001','sz399001'],cutoff,o,from);
+      const sh=pair.get('sh000001'),sz=pair.get('sz399001');
+      if(!sh||!sz||sh.rows.at(-1)?.day!==sz.rows.at(-1)?.day)throw new Error('沪深备用基准收盘尚未对齐');
+      if(existing && sh.rows.at(-1)!.day<existing.day)throw new Error('备用基准比现有收盘更早');
+      const extend=(id:string,next:History)=>{
+        const prev=book.packet(id).history?.value;
+        if(existing && prev){
+          const last=prev.rows.at(-1)!;
+          const matching=next.rows.find(b=>b.day===last.day);
+          if(!matching || Math.abs(matching.close-last.close)>.011)throw new Error('基准衔接价不一致，暂不发布');
+          const tail=next.rows.filter(r=>r.day>last.day);
+          return {...prev,rows:[...prev.rows,...tail],total:prev.total+tail.length};
+        }
+        return mergeHistory(prev,next);
+      };
+      main=extend('sh000001',sh);
+      book.save({id:'sz399001',history:{value:extend('sz399001',sz),received:new Date().toISOString()}});
+    }
+    const day=main.rows.at(-1)!.day;
+    if(expectedSession && day<expectedSession)throw new Error('最新交易日指数收盘尚未到齐');
     if(existing && day<existing.day) throw new Error('行情源退回旧交易日');
     const received=new Date().toISOString();
     book.save({id:'sh000001',history:{value:main,received}});
@@ -117,6 +186,7 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     const ids=orderedIds(d.funds.map(f=>f.code));
     const controls=new Set([...ids.slice(0,6),...benchmarkIds]);
     const all=[...new Set([...controls,...ids])];
+    if(secondary)await updateIndices(book,day,o);
     const inventory=book.inventory();
     if (main.rows.length>1) bulk=await dailyCloses(book,ids.filter(id=>!controls.has(id)),day,main.rows.at(-2)!.day,o);
     const next=book.inventory();
@@ -125,9 +195,9 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     const pending=new Set<string>();
     for(const id of all) {
       const seen=next.get(id);
-      if(!seen || seen.raw<day) pending.add(id+'history');
+      if(!secondary&&(!seen || seen.raw<day)) pending.add(id+'history');
       if(controls.has(id)) continue;
-      if(!seen || seen.adj<day || (inventory.get(id)?.adj!==day && (Number(id.slice(2))+cycle)%11===0)) pending.add(id+'adjusted');
+      if(!secondary && (!seen || seen.adj<day || (inventory.get(id)?.adj!==day && (Number(id.slice(2))+cycle)%11===0))) pending.add(id+'adjusted');
       if(reassess(seen?.profile)) pending.add(id+'profile');
       // Re-check reported actions on gaps in yesterday's reference and once per week.
       if(reassess(seen?.actions) || (seen?.raw!==day && inventory.get(id)?.raw!==day)) pending.add(id+'actions');
@@ -147,12 +217,13 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
         if(book.inventory().get('sz399001')?.raw===day) buildSnapshot(book,d!);
       }
     },{...o,load:(id,f,options)=>updateHistory(book,id,f,options ?? {}),fail:()=>failed++});
+    if(!secondary && book.inventory().get('sz399001')?.raw!==day) await updateIndices(book,day,o);
     status('用备用行情补齐缺口');
     const recovered=await fillGaps(book,ids.filter(id=>!controls.has(id)),day,o);
     status('核对指标与覆盖率');
     const info=buildSnapshot(book,d);
     if(info.complete && !result.paused && (!failed || recovered>=failed)) book.set('verified',day);
-    finish(info.complete?'ready':'partial',result.paused?'部分行情源暂停，保留上次完整结果':info.problems.join(' · ') || '已核对收盘行情');
+    finish(info.complete?'ready':'partial',secondary&&info.complete?'使用备用基准核对收盘':result.paused?'部分行情源暂停，保留上次完整结果':info.problems.join(' · ') || '已核对收盘行情');
   } catch(error) {
     const reason=error instanceof DataError?error.message:
       error instanceof Error && /^[\u4e00-\u9fa5]/.test(error.message)?error.message.slice(0,70):'行情源暂未响应，等待下次核对';

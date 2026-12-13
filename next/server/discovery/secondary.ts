@@ -54,3 +54,29 @@ export async function secondaryBatch(ids:string[],day:string,options:MarketLoadO
   const data=await readPublicData(url,'https://q.stock.sohu.com/',options);
   return parseSecondary(new TextDecoder('gbk').decode(data),ids,day,from,options.now);
 }
+
+const knownIndices=new Set(['sh000001','sz399001','sh000300','sh000905','sh000852','sz399006','sh000016','sh000010','sz399330','sh000688','sh000510','sh000985']);
+export async function indexBatch(ids:string[],day:string,options:MarketLoadOptions={},from='2000-01-01') {
+  if(!ids.length || ids.length>2 || !validDay(day)|| !validDay(from)||ids.some(i=>!knownIndices.has(i)))throw new Error('不支持该基准');
+  const keys=ids.map(id=>'zs_'+id.slice(2));
+  const url='https://q.stock.sohu.com/hisHq?code='+keys.join(',')+'&start='+from.replaceAll('-','')+'&end='+day.replaceAll('-','')+'&stat=0&order=D&period=d&rt=json';
+  const bytes=await readPublicData(url,'https://q.stock.sohu.com/',options,4_000_000);
+  const raw=JSON.parse(new TextDecoder('gbk').decode(bytes));
+  if(!Array.isArray(raw))throw new Error('备用指数格式变化');
+  const result=new Map<string,History>();
+  for(const item of raw) {
+    const i=keys.indexOf(item.code),id=ids[i];
+    if(!id || item.status!==0 || !Array.isArray(item.hq))continue;
+    const rows:Daily[]=[];
+    for(const entry of item.hq.slice().reverse()){
+      if(!Array.isArray(entry))continue;
+      const [date,o,c,,,l,h,v,a]=entry;
+      const row={day:date,open:+o,close:+c,low:+l,high:+h,volume:+v*100,amount:+a*10000};
+      if(!goodDay(row) || date<from || date>day)continue;
+      if(date<=(rows.at(-1)?.day??''))throw new Error('指数日历顺序有误');
+      rows.push(row);
+    }
+    if(rows.length)result.set(id,{name:id,source:'sohu',total:item.hq.length,rejected:item.hq.length-rows.length,rows});
+  }
+  return result;
+}

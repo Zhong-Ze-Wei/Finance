@@ -37,7 +37,8 @@ try {
     readCount++;
   }
   book.saveDirectory(d);
-  const info=buildSnapshot(book,d);
+  const info=buildSnapshot(book,d,new Date());
+  if(info.complete)book.set('verified',info.day);
   book.status({phase:info.complete?'ready':'partial',updatedAt:new Date().toISOString(),note:'从独立本机缓存核验',completed:readCount,expected:ids.size});
   console.log({...info,baseDays:undefined,readCount});
 }finally{book.close();}
