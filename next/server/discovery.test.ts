@@ -155,7 +155,7 @@ test('多日回放越过最近百条修订，保留当时能见的公式值与�
     publish(b,7,[x,y,missing]);
     const ref=publish(b,8,[x,y,{...missing,values:{dd252:-16,med20:120}}]);
     const spec=readSpec({...standard(),formulas:[{key:'f_depth',name:'距高点',formula:'abs(dd252)'}],
-      where:{during:{days:2,atLeast:2,where:atom('f_depth','gte',10)}}});
+      where:{during:{days:2,atLeast:2,where:{field:'f_depth',op:'gte',value:10}}}});
     const visible=b.snapshot(ref.id)!;
     const late=row('510300',5);late.values.dd252=-1;
     for(let i=0;i<105;i++)publish(b,8,[{...late,values:{...late.values,med20:i}}]);
