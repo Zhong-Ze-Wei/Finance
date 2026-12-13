@@ -58,12 +58,15 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     return ()=>{alive=false;c.abort();clearInterval(timer);};
   },[reload]);
   const effective=snapshot||catalog?.latest?.id;
+  const lastQuery=useRef('');
   useEffect(()=>{
     if(!effective) return;
     const c=new AbortController();
     setLoading(true);setError('');
-    const start=performance.now();
+    const typing=lastQuery.current!==spec.query;
+    lastQuery.current=spec.query;
     const timer=setTimeout(()=>{
+      const start=performance.now();
       api<ScreenResult>('/discovery/preview',{...json({spec,page,size,snapshot:effective}),signal:c.signal})
         .then(response=>{
           if(c.signal.aborted)return;
@@ -73,7 +76,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
           if(c.signal.aborted)return;
           setError(e instanceof ApiError?e.message:'这次筛选没有完成，请重试。');setLoading(false);setResult(undefined);
         });
-    },140);
+    },typing?140:0);
     return ()=>{c.abort();clearTimeout(timer);};
   },[spec,page,effective,reload]);
   useEffect(()=>{
@@ -164,7 +167,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         }}>历史条件</button></div>}
         {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · {info.problems[0]||'部分数据补齐中'}，暂缓变化通知 <ChevronRight size={14}/></button>}
         {snapshot && <button className="etf-caution" onClick={()=>{selectSnapshot('');setPage(1);}}>正在查看已发布的历史条件数据 · 返回最新 <ChevronRight size={14}/></button>}
-        {result && <details className="etf-diagnostics"><summary>{current||template.id==='draft'?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
+        {result && <details className="etf-diagnostics" inert={loading}><summary>{current||template.id==='draft'?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
           <p>交易所与关键词匹配 {result.eligible} 只。按界面顺序累计筛选，缺少必要指标的产品单列。</p>
           {result.steps.map((s,i)=><div key={i}><span>{s.name}</span><b>{s.matched} 只</b></div>)}
           {!!result.incomplete?.length && <div className="etf-missing">{result.incomplete.map(row=><button className="etf-link" key={row.code} onClick={()=>view(row)}>
@@ -175,7 +178,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         {error && <><ErrorBox message={error}/><button className="button" onClick={()=>refresh(n=>n+1)}>重试</button></>}
         {!error && !result && <div className="etf-wait"><LoaderCircle size={23} className="spin"/><h3>{catalog?.status.note||'读取收盘快照'}</h3>
           {catalog?.status.expected?<span>{catalog.status.completed} / {catalog.status.expected} 项已完成</span>:null}<button className="etf-link" onClick={()=>refresh(n=>n+1)}>刷新进度</button></div>}
-        {result && <div className="etf-grid" aria-busy={loading}>{result.groups.map(item=><ProductCard key={item.key} item={item} spec={result.spec} controls={controls}/>)}</div>}
+        {result && <div className="etf-grid" aria-busy={loading} inert={loading}>{result.groups.map(item=><ProductCard key={item.key} item={item} spec={result.spec} controls={controls}/>)}</div>}
         {result && !loading && !result.total && <div className="etf-wait"><Search/><h3>这组条件暂时没有匹配</h3>
           <span>{result.unknown?'其中 '+result.unknown+' 只缺少必要数据。':'可以放宽门槛，或清空关键词。'}</span>
           <button className="button" onClick={()=>useTemplate(templates[0])}><RotateCcw size={15}/>查看全部方向</button></div>}

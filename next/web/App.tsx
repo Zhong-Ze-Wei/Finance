@@ -210,7 +210,7 @@ export default function App() {
   const load = useCallback(async (startup = false) => {
     const ticket = dashboardRequest.current.begin();
     try {
-      const initial = startup ? `&initialChart=${encodeURIComponent(rememberedSelection() ?? '')}&technical=defer&chartDays=${rememberedDailyRange()}` : '';
+      const initial = startup && location.hash!=='#discover' ? `&initialChart=${encodeURIComponent(rememberedSelection() ?? '')}&technical=defer&chartDays=${rememberedDailyRange()}` : '';
       const result = await api<StartupDashboard>(`/dashboard?view=workspace${initial}`, {signal:AbortSignal.timeout(12_000),cache:'no-store'});
       if (dashboardRequest.current.isCurrent(ticket)) {
         const receivedWorkspace = result.viewer?.id ?? null;
@@ -392,17 +392,17 @@ export default function App() {
     };
   }, [authRequired, hasDashboard, load]);
   useEffect(() => { if (!toast || toast.assetId) return; const timer = setTimeout(() => setToast(null), toast.error ? 9000 : 4500); return () => clearTimeout(timer); }, [toast]);
-  useEffect(() => { document.title = selected ? `${selected.instrument.name} · 持仓观察` : '持仓观察'; }, [selected?.instrument.name]);
+  useEffect(() => { document.title = discover?'发现 ETF · 持仓观察':selected ? `${selected.instrument.name} · 持仓观察` : '持仓观察'; }, [discover,selected?.instrument.name]);
   useEffect(() => { setAnalysis(null); }, [currentId, interval]);
   useEffect(() => {
-    if (!currentId || authRequired) return;
+    if (discover || !currentId || authRequired) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') setChartRevision(value => value + 1);
     }, interval === '1d' && !waitingForClose ? 3_600_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [currentId, interval, authRequired, waitingForClose]);
+  }, [discover, currentId, interval, authRequired, waitingForClose]);
   useEffect(() => {
-    if (!currentId || !chartKey || authRequired) return;
+    if (discover || !currentId || !chartKey || authRequired) return;
     const key = chartKey;
     const cached = chartCache.current.get(key);
     const freshness = cached?.data.refreshError || interval !== '1d' || waitingForClose ? 20_000 : 180_000;
@@ -448,7 +448,7 @@ export default function App() {
       });
     });
     return () => controller.abort();
-  }, [currentId, interval, chartKey, chartRevision, authRequired]);
+  }, [discover, currentId, interval, chartKey, chartRevision, authRequired]);
   async function action(key: string, path: string, body: unknown = {}, message?: string) {
     setBusy(key); try { const result = await api(path, json(body)); await load(); if (message) notify(message); return result; }
     catch (e) { notify((e as Error).message, true); return undefined; } finally { setBusy(''); }

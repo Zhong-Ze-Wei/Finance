@@ -231,6 +231,14 @@ try {
         assert.ok(contents.includes('市场与筛选')&&!contents.includes('本地隔离验收')&&!contents.includes(token));
         await exitDialog();
       }
+      if(width===1440){
+        const requested=[];
+        page.on('request',r=>requested.push(new URL(r.url())));
+        await page.reload({waitUntil:'networkidle'});
+        await find('.etf-card').first().waitFor();
+        assert.equal(requested.some(u=>u.searchParams.has('initialChart') || /\/positions\/[^/]+\/bars/.test(u.pathname)),false);
+        assert.equal(await page.title(),'发现 ETF · 持仓观察');
+      }
       assert.equal(store.list('deliveries').length,0);
     }catch(e){
       await capture('error');errors.push([width,e.message.slice(0,270),e.stack.split('\n').filter(s=>s.includes('check-discovery')).at(-1),await page.locator('body').innerText().then(s=>s.slice(0,140))]);
