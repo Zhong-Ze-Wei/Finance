@@ -241,3 +241,11 @@
 
 /* A toast from the preceding screen should never hide a field in a dialog. */
 body:has([role=dialog]) .etf-toast {display:none;}
+
+.etf-list .etf-status-line {color:var(--accent);line-height:1.6;}
+.etf-list .etf-status-line[data-blocked] {color:var(--negative);}
+.etf-list > div .etf-link {flex:none;min-height:40px;}
+@media(max-width:580px) {
+  .etf-list>div {flex-wrap:wrap;justify-content:flex-start;gap:2px 18px;}
+  .etf-list>div>button:first-child {flex:1 0 100%;min-width:0;}
+}

@@ -13,3 +13,14 @@ export type ScreenChange = {
 export type SubscriptionView={
   subscription?:Subscription;latest?:ScreenChange;blocked:boolean;note?:string;due?:string;
 };
+
+export type ScreenStatus = {
+  mode: keyof typeof deliveryModes;
+  active: boolean;
+  blocked: boolean;
+  day?: string;
+  phase?: ScreenChange['mode'];
+  changed?: number;
+  matched?: number;
+  held?: number;
+};

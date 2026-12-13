@@ -5,6 +5,7 @@ import type {MarketInfo,RefreshStatus} from '../../shared/discovery.ts';
 import {templates,type Candidate,type SavedScreen,type ScreenResult,type ScreenSpec,type Template,watchInstrument,describe} from '../../shared/screen.ts';
 import {api,json,ApiError,dateTime} from '../api.ts';
 import {Modal,ErrorBox} from '../components.tsx';
+import {deliveryModes,type ScreenStatus} from '../../shared/subscriptions.ts';
 import {track} from '../usage.ts';
 import {CompareDetail,ProductCard,ProductDetail,type ProductControls} from './Product.tsx';
 import {Filters} from './Filters.tsx';
@@ -17,6 +18,16 @@ type Props={dashboard:Dashboard;onAdded:(p:Position,instrument:Instrument)=>void
 type Catalog={latest:MarketInfo|null;sessions:MarketInfo[];status:RefreshStatus};
 const icons=[Layers3,ChartSpline,ArrowDownUp,Coins,TrendingUp,Waves,ChartNoAxesCombined];
 const size=12;
+type SavedItem=SavedScreen&{tracking?:ScreenStatus};
+function StatusLine({tracking:t}:{tracking?:ScreenStatus}) {
+  if(!t)return null;
+  const stats=t.phase==='baseline'?'初始名单':(t.phase==='correction'?'修订 · ':'')+t.changed+' 项变化';
+  return <small className="etf-status-line" data-blocked={t.blocked || undefined}>
+    {t.blocked?'重新确认收件人':!t.active?'已暂停':deliveryModes[t.mode]}
+    {t.day?' · '+t.day+' · '+stats+' · '+t.matched+' 项入选':t.active?' · 等待收盘':''}
+    {!!t.held && ' · 缺报保留 '+t.held+' 项'}
+  </small>;
+}
 export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannelSaved}:Props) {
   const [template,setTemplate]=useState(templates[0]);
   const [spec,setSpec]=useState(template.spec);
@@ -27,7 +38,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
   const [message,say]=useState('');
-  const [saved,setSaved]=useState<SavedScreen[]>([]);
+  const [saved,setSaved]=useState<SavedItem[]>([]);
+  const listVersion=useRef(0);
   const [current,setCurrent]=useState<SavedScreen>();
   const [name,setName]=useState('');
   const [busy,setBusy]=useState('');
@@ -37,14 +49,15 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const [reload,refresh]=useState(0);
   const [prompt,remember]=useState('');
   const [saveError,setSaveError]=useState('');
-  const [versions,setVersions]=useState<SavedScreen[]>([]);
+  const [versions,setVersions]=useState<SavedItem[]>([]);
   const [confirmDelete,askDelete]=useState('');
   const heading=useRef<HTMLDivElement>(null);
   const changed=!!current && JSON.stringify(current.spec)!==JSON.stringify(spec);
   const update=useCallback((next:ScreenSpec)=>{setPage(1);setSpec(next);},[]);
-  const loadSaved=useCallback(async()=>{
-    const rows=await api<SavedScreen[]>('/screens');
-    setSaved(rows);
+  const loadSaved=useCallback(async(summary=false)=>{
+    const version=++listVersion.current;
+    const rows=await api<SavedItem[]>(summary?'/screens?summary=1':'/screens');
+    if(version===listVersion.current)setSaved(rows);
   },[]);
   useEffect(()=>{track('discover');void loadSaved().catch(e=>setError(e.message));},[loadSaved]);
   useEffect(()=>{
@@ -96,6 +109,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     try {
       const record=replace && current ? await api<SavedScreen>('/screens/'+current.id,json({spec,name,version:current.version},'PATCH'))
         :await api<SavedScreen>('/screens',json({spec,name}));
+      listVersion.current++;
       openScreen(record);setSaved(s=>[record,...s.filter(v=>v.id!==record.id)]);
       track('save');say('已保存「'+record.name+'」');
     }catch(e){setSaveError((e as Error).message);}
@@ -106,6 +120,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     try {
       await api('/screens/'+s.id+'?version='+s.version,{method:'DELETE'});
       if(current?.id===s.id)setCurrent(undefined);
+      listVersion.current++;
       setSaved(list=>list.filter(v=>v.id!==s.id));askDelete('');
     }catch(e){setSaveError((e as Error).message);}
   }
@@ -144,7 +159,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
       </div>
       <div className="discover__actions">
         <button className="button draft-entry" onClick={()=>show('draft')}><Sparkles size={16}/>一句话筛选</button>
-        <button className="button" onClick={()=>{setSaveError('');askDelete('');show('saved');}}><Bookmark size={16}/>我的筛选{saved.length?' · '+saved.length:''}</button>
+        <button className="button" onClick={()=>{setSaveError('');askDelete('');show('saved');void loadSaved(true).catch(e=>setSaveError(e.message));}}><Bookmark size={16}/>我的筛选{saved.length?' · '+saved.length:''}</button>
         <button className="button button--primary" onClick={()=>{setSaveError('');setName(current?.name??(spec.query||title));show('save');}}><Bookmark size={16}/>保存条件</button>
       </div>
     </header>
@@ -202,7 +217,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     </Modal>}
     {dialog==='save' && <Modal title="保存筛选条件" variant="center" onClose={()=>show(undefined)}>
       <form className="etf-save" onSubmit={e=>{e.preventDefault();void save(false);}}><label>名称<input value={name} maxLength={48} autoFocus required onChange={e=>setName(e.target.value)}/></label>
-      <p>{describe(spec.where,spec)}</p><p className="etf-note">保存后可单独订阅变化。{changed?'覆盖现有版本会关闭旧订阅，请在保存后重新订阅。':''}</p><ErrorBox message={saveError}/>
+      <p>{describe(spec.where,spec)}</p><p className="etf-note">保存后可单独订阅变化。{current?'更新原筛选会关闭旧订阅，请在保存后重新订阅。':''}</p><ErrorBox message={saveError}/>
       <div>{current&&<button type="button" disabled={!!busy||!name.trim()} className="button" onClick={()=>void save(true)}>更新原筛选</button>}
         <button className="button button--primary" disabled={!!busy||!name.trim()}>{current?'另存一份':'保存'}</button></div></form>
     </Modal>}
@@ -211,8 +226,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         {(versions.length?versions:saved).map(s=><div key={s.id+':'+s.version}><button onClick={()=>{
           if(versions.length && current){update(s.spec);setVersions([]);show(undefined);}
           else openScreen(s);
-        }}><b>{s.name} · v{s.version}</b><span>{describe(s.spec.where,s.spec)}</span></button>
-          {!versions.length && <button className="etf-link" onClick={()=>{openScreen(s);show('subscription');}}><Bell size={15}/>订阅</button>}
+        }}><b>{s.name} · v{s.version}</b><span>{describe(s.spec.where,s.spec)}</span>{!versions.length&&<StatusLine tracking={s.tracking}/>}</button>
+          {!versions.length && <button className="etf-link" onClick={()=>{openScreen(s);show('subscription');}}><Bell size={15}/>{s.tracking?.active?'查看变化':'订阅'}</button>}
           {!versions.length && <button className="etf-link" onClick={()=>void remove(s)}>{confirmDelete===s.id?'确认删除并停订':'删除'}</button>}</div>)}</div>
     </Modal>}
     {message && <div className="etf-toast" role="status">{message}</div>}

@@ -227,6 +227,11 @@ try {
         await btn('开始记录').click();
         await find('.etf-sub').waitFor({state:'hidden'});
         assert.equal(store.list('screenSubscriptions')[0].mode,'record');
+        await btn('我的筛选 · 1').click();
+        await find('.etf-status-line').filter({hasText:'初始名单'}).waitFor();
+        await btn('查看变化').waitFor();
+        await screen('saved');
+        await exitDialog();
         assert.equal(store.list('deliveries').length,0);
       }
       if(width===1440||width===390){

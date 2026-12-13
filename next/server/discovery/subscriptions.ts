@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Channel,Delivery,EventRecord } from '../../shared/contracts.ts';
 import type { SavedScreen } from '../../shared/screen.ts';
 import { rowKey } from '../../shared/screen.ts';
-import { changeLabels,deliveryModes,type ChangeType,type Difference,type ScreenChange,type Subscription,type SubscriptionView } from '../../shared/subscriptions.ts';
+import { changeLabels,deliveryModes,type ChangeType,type Difference,type ScreenChange,type Subscription,type SubscriptionView,type ScreenStatus } from '../../shared/subscriptions.ts';
 import { dayMs,mainlandTime } from '../../shared/mainland-session.ts';
 import { AppError,getSettings } from '../domain.ts';
 import { enqueueEvent } from '../notifications.ts';
@@ -29,6 +29,18 @@ export function viewSubscription(store:Store,id:string):SubscriptionView {
   const state=store.get<State>('screenState',id);
   const blocked=!!subscription?.enabled && !activeChannels(store,subscription);
   return {subscription,latest:state?.latest,blocked,due:state?.due,note:blocked?'渠道已变更或停用，请重新确认收件人。':state?.note};
+}
+// An opt-in summary for the saved list, without returning any member list,
+// recipient or notification configuration.
+export function screenStatus(store:Store,id:string):ScreenStatus|undefined {
+  const sub=store.get<Subscription>('screenSubscriptions',id);
+  if(!sub)return;
+  const blocked=sub.enabled && !activeChannels(store,sub);
+  const row=store.db.prepare("SELECT json_extract(value,'$.latest.day') day, json_extract(value,'$.latest.mode') phase, "+
+    "json_extract(value,'$.latest.matched') matched,json_extract(value,'$.latest.held') held,json_array_length(value,'$.latest.changes') changed "+
+    "FROM records WHERE collection='screenState' AND id=?").get(id);
+  return {mode:sub.mode,active:sub.enabled,blocked,...(row&&{day:String(row.day),phase:row.phase as ScreenChange['mode'],
+    matched:Number(row.matched),held:Number(row.held),changed:Number(row.changed)})};
 }
 export function saveSubscription(store:Store,s:SavedScreen,input:unknown,now:Date) {
   const data=object(input,['version','screenVersion','enabled','mode','channelIds','changes','afterDays','hour','quiet','versions']);

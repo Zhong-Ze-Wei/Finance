@@ -1,4 +1,4 @@
-import { runSubscription,saveSubscription,viewSubscription } from './subscriptions.ts';
+import { runSubscription,saveSubscription,screenStatus,viewSubscription } from './subscriptions.ts';
 import type { ScreenChange } from '../../shared/subscriptions.ts';
 import { randomUUID } from 'node:crypto';
 import { Router,type Request,type Response } from 'express';
@@ -81,7 +81,10 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
     const actions=fundActionCoverage(row.code,packet.actions?.value??null,bars,bars.at(-1)?.sessionDate??'');
     await send(req,res,{candles:packChartCandles(series),basis,source:history.value.source??'eastmoney',receivedAt:history.received,actions});
   });
-  api.get('/screens',(_req,res)=>res.json(store.list<SavedScreen>('screens',{newestFirst:true})));
+  api.get('/screens',async(req,res)=>{
+    const items=store.list<SavedScreen>('screens',{newestFirst:true});
+    await send(req,res,req.query.summary==='1'?items.map(s=>({...s,tracking:screenStatus(store,s.id)})):items);
+  });
   api.post('/screens',(req,res)=>{
     if(store.list('screens').length>=40)throw new AppError('每个工作区最多保存 40 套条件');
     const body=object(req.body,['name','spec']);

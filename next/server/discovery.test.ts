@@ -276,6 +276,12 @@ test('私有发现 API 对照手配、草稿与保存版本，受限令牌与不
     assert.deepEqual((await a.call(path+'/runs','POST',{})).groups,manual.groups);
     const sub=await a.call(path+'/subscription','PUT',{...options,mode:'record',channelIds:[],versions:{}});
     assert.equal(sub.latest.matched,manual.total);assert.equal(a.store.list('events').length,0);
+    const summary=(await a.call('/screens?summary=1'))[0].tracking;
+    assert.equal(summary.phase,'baseline');
+    assert.equal(summary.matched,manual.total);assert.equal(summary.changed,0);
+    assert.equal(summary.channelIds,undefined);assert.equal(summary.active,true);
+    assert.equal((await a.call('/screens'))[0].tracking,undefined);
+    assert.deepEqual(await c.call('/screens?summary=1'),[]);
     await c.call(path+'/changes','GET',undefined,token,404);
     await c.call(path+'/runs','POST',{},token,404);
     await a.call(path,'PATCH',{version:1,name:'改版',spec:draft.spec});
