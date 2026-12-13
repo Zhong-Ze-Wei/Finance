@@ -69,6 +69,20 @@ runuser -u finance -- test -r "$market"
 # the app, public HTTPS assets and hashes, with rollback if the switch fails.
 sh /root/finance-switch-144.sh "$candidate" 8>&-
 test "$(readlink -e /opt/finance/current)" = "$candidate"
-node --env-file=/etc/finance/finance.env scripts/check-release.ts after "$baseline"
-systemctl is-active finance.service
+# The installed switch predates ETF discovery. If a business check fails
+# after its health checks, switch back through the same guarded path. Never
+# replace a later release or restore an old database over new user changes.
+if ! node --env-file=/etc/finance/finance.env scripts/check-release.ts after "$baseline" ||
+   ! systemctl is-active --quiet finance.service; then
+  echo 'Finance application verification failed.' >&2
+  if [ "$(readlink -e /opt/finance/current)" = "$candidate" ] &&
+     sh /root/finance-switch-144.sh "$previous" 8>&- &&
+     [ "$(readlink -e /opt/finance/current)" = "$previous" ]; then
+    echo 'Previous release restored through the guarded switch.' >&2
+  else
+    echo "Automatic rollback not verified. Check /opt/finance/current and $previous." >&2
+  fi
+  exit 1
+fi
+test "$(readlink -e /opt/finance/current)" = "$candidate"
 echo "Finance verified $revision"
