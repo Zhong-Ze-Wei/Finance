@@ -32,3 +32,56 @@ export function dailyBarsAroundTime(store: Store, id: string, instant: string, r
   const page = pages.find(page => page.bars.length && time>=Date.parse(page.bars[0].time) && time<Date.parse(page.before));
   return page ? dailyPageForAnchor(store,id,page.bars.at(-1)!.time,recent) : recent;
 }
+
+import type { MarketBook } from './discovery/book.ts';
+import { loadHistory,readPublicData,toBar,validDay,closedCutoff } from './discovery/sources.ts';
+import { fetchBars } from './market.ts';
+
+const cnInflight=new Map<string,ReturnType<typeof loadHistory>>();
+async function historicalWindow(id:string,before:string,fetchImpl?:typeof fetch) {
+  const end = new Date(Date.parse(before)-86400_000).toISOString().slice(0,10);
+  const from = new Date(Date.parse(end)-729*86400_000).toISOString().slice(0,10);
+  const data=JSON.parse((await readPublicData('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+id+',day,'+from+','+end+',640,','https://gu.qq.com/',{fetchImpl})).toString());
+  const value=data?.data?.[id]?.day;
+  if(data?.code!==0 || !Array.isArray(value)) throw new Error('历史页未返回');
+  const bars:Bar[]=[];
+  for(const line of value) {
+    const [day,o,c,h,l,v]=line;
+    if(!validDay(day) || day<from || day>end || day<=(bars.at(-1)?.sessionDate ?? '') ||
+      ![o,c,h,l,v].every(n=>Number.isFinite(+n) && +n>0) || +h<Math.max(+o,+c) || +l>Math.min(+o,+c)) continue;
+    bars.push({time:day+'T07:00:00.000Z',sessionDate:day,open:o,close:c,high:h,low:l,volume:String(+v*100)});
+  }
+  return bars;
+}
+export async function mainlandPage(book:MarketBook,instrument:Instrument,before:string,now:Date,fetchImpl?:typeof fetch) {
+  const id=instrument.priceId;
+  const current=book.packet(id);
+  const cutoff=closedCutoff(now);
+  const select=(rows:NonNullable<typeof current.history>['value']['rows'])=>rows.filter(r=>r.day<before.slice(0,10) && r.day<=cutoff).map(toBar);
+  const stored=current.history;
+  if(stored) {
+    const bars=select(stored.value.rows);
+    if(bars.length || stored.value.source==='eastmoney') return {bars,exhausted:stored.value.source==='eastmoney'};
+  }
+  const key=id+':'+cutoff;
+  try {
+    const pending=cnInflight.get(key) ?? loadHistory(id,{fetchImpl,now});
+    cnInflight.set(key,pending);
+    const fresh=await pending;
+    if(!stored || (fresh.rows.at(-1)!.day>=stored.value.rows.at(-1)!.day && fresh.rows[0].day<stored.value.rows[0].day)) {
+      // The market updater owns the canonical packet. Do not replace its action
+      // and adjusted-price series from an individual workspace request.
+      if(!stored && instrument.type!=='etf') book.save({...current,history:{received:now.toISOString(),value:fresh}});
+    }
+    return {bars:select(fresh.rows),exhausted:true};
+  } catch {
+    try {
+      const bars=await historicalWindow(id,before,fetchImpl);
+      return {bars,exhausted:!bars.length || (current.profile?.value.established ?? '')>=bars[0].sessionDate!};
+    }catch{
+      const retry=(await fetchBars(instrument,{fetchImpl,now:()=>now,backtestHistory:true})).filter(b=>b.time<before);
+      if(!retry.length) throw Object.assign(new Error('暂时没有更早的历史页，已保留当前视窗。'),{status:503,code:'HISTORY_BUSY'});
+      return {bars:retry,exhausted:false};
+    }
+  } finally { cnInflight.delete(key); }
+}

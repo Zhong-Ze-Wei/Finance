@@ -660,7 +660,7 @@ export default function App() {
   const periods = selected ? chartPeriods(selected.instrument) : [];
   const chartPeriodControls = chartAsset && periods.length > 1 && <div className="segmented chart-periods" role="group" aria-label="K线周期">
     {periods.map(value => {
-      const fullLabel = {'1d':'日线','4h':'4小时','1h':'1小时','15m':'15分钟'}[value];
+      const fullLabel = {'1d':'日线及以上','4h':'4小时','1h':'1小时','15m':'15分钟'}[value];
       const shortLabel = {'1d':'日线','4h':'4小时','1h':'1小时','15m':'15分'}[value];
       return <button key={value} aria-label={fullLabel} aria-pressed={interval===value} className={interval===value?'is-active':''}
         onClick={()=>setChartIntervals(previous=>({...previous,[chartAsset]:value}))}>

@@ -6,14 +6,16 @@ import { colorClass, formatPrice, signed } from './api.ts';
 import { workspacePreference } from './workspace-session.ts';
 import { barDate, chartBars, chartCloseChange, chartCoverageNote, chartRangeWindow, limitChartBars, pannedChartBars, selectedBarIndex, stepChartSelection } from './chart-data.ts';
 import { targetPlacement } from './price-target.ts';
+import { TimeNavigator } from './TimeNavigator.tsx';
+import { rollBars,resolvePeriod,type Resolution } from './chart-data.ts';
 import { Modal } from './Modal.tsx';
 
-const dailyRanges = [[30, '1个月'], [90, '3个月'], [180, '6个月'], [0, '全部']] as const;
+const dailyRanges = [[30, '1个月'], [90, '3个月'], [180, '6个月'], [365, '1年'], [1096, '3年'], [1826, '5年'], [3652, '10年'], [0, '全部']] as const;
 const intradayRanges = [[1, '1天'], [7, '1周'], [0, '全部']] as const;
 
 type EarlierBars = { bars: Bar[]; exhausted: boolean };
 type ChartWindow = { endTime: string } & ({count:number} | {days:number});
-export type ChartView = { range: number; viewport: ChartWindow | null; activeTime: string | null; pinned: boolean; earlier: EarlierBars };
+export type ChartView = { range: number; viewport: ChartWindow | null; activeTime: string | null; pinned: boolean; resolution?:Resolution; earlier: EarlierBars };
 type Pan = {
   pointerId: number; startX: number; touchStartY?: number; startEnd: number; firstEnd: number;
   barsPerPixel: number; bars: Bar[]; direction?: 'horizontal' | 'vertical'; canPan: boolean;
@@ -47,7 +49,7 @@ function availableHeight(workspace: boolean, compact: boolean, page?: WorkspaceP
     const shortPhone = width <= 640 && height <= 560;
     const desktopPageLink = width >= 1180 && height >= 700;
     const reserve = desktopPageLink ? 45 : shortPhone ? 4 : width > 640 && height < 650 ? 8 : 28;
-    const remaining = height - (plotTop ?? (width<640 ? 465 : 410)) - reserve;
+    const remaining = height - (plotTop ?? (width<640 ? 465 : 410)) - reserve - (height>600?42:0);
     const minimum = height < 650 ? 136 : width <= 640 ? 145 : 220;
     return Math.round(Math.min(width <= 640 ? 448 : 780, Math.max(minimum, remaining)));
   }
@@ -64,6 +66,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     const saved = rememberView ? readPreference(rangeKey) : null;
     return ranges.find(([value]) => String(value) === saved)?.[0] ?? (intraday || showAllInitially ? 0 : 90);
   });
+  const [resolution,setResolution]=useState<Resolution>(initialView?.resolution ?? 'auto');
   const [hoverTime,setHoverTime] = useState<string|null>(null);
   const [viewport, setViewport] = useState<ChartWindow | null>(initialView?.viewport ?? null);
   const drag = useRef<Pan | null>(null);
@@ -125,11 +128,15 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     cancelAnimationFrame(moveFrame.current);
   }, []);
   useEffect(() => {
-    onViewChange?.({ range, viewport, activeTime, pinned, earlier });
-  }, [onViewChange, range, viewport, activeTime, pinned, earlier]);
-  const available = useMemo(() => chartBars([...earlier.bars, ...bars], null), [earlier.bars, bars]);
+    onViewChange?.({ range, viewport, activeTime, pinned, earlier, resolution });
+  }, [onViewChange, range, viewport, activeTime, pinned, earlier, resolution]);
+  const daily = useMemo(() => chartBars([...earlier.bars, ...bars], null), [earlier.bars, bars]);
+  const showPeriods=Boolean(!intraday && rangeControls && (workspacePage || rememberView || loadOlder));
+  const period=showPeriods?resolvePeriod(resolution,width,daily,range):'day';
+  const available=useMemo(()=>rollBars(daily,period),[daily,period]);
+  const autoCount=useRef(0);
   async function expandHistory() {
-    const before = available[0]?.time;
+    const before = daily[0]?.time;
     if (!loadOlder || olderRequest.current || earlier.exhausted || !before) return;
     const controller = new AbortController();
     olderRequest.current = controller;
@@ -150,9 +157,17 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
       if (!controller.signal.aborted) setLoadingOlder(false);
     }
   }
-  const coverage = partial ? null : chartCoverageNote(available, range, intraday);
+  // The latest tail paints first. Extend only the range actually requested,
+  // one cursor at a time. Never poll an error or an exhausted cursor.
+  useEffect(()=>{
+    if(!loadOlder || partial || loadingOlder || olderError || earlier.exhausted || !daily.length || viewport || autoCount.current>=18) return;
+    if(range!==0 && (range<365 || !chartCoverageNote(daily,range)))return;
+    const timer=setTimeout(()=>{autoCount.current++;void expandHistory();},autoCount.current?350:120);
+    return ()=>clearTimeout(timer);
+  },[range,daily,loadingOlder,earlier.exhausted,olderError,partial,viewport,loadOlder]);
+  const coverage = partial || loadingOlder ? null : chartCoverageNote(daily, range, intraday);
   const valid = useMemo(() => {
-    if (!range || !viewport) return limitChartBars(available, range);
+    if (!viewport) return limitChartBars(available, range);
     if ('count' in viewport) return pannedChartBars(available, viewport.endTime, viewport.count);
     const historical = limitChartBars(available, viewport.days, viewport.endTime);
     return historical.length ? historical : limitChartBars(available, range);
@@ -162,26 +177,44 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
   const pinnedBar = pinned ? available[selectedBarIndex(available, activeTime)] : undefined;
   const pinnedClose = pinnedBar?.time === activeTime ? pinnedBar : undefined;
   const pinnedVisible = Boolean(pinnedClose && valid[selectedBarIndex(valid, activeTime)]?.time === pinnedClose.time);
-  const historical = rangeControls && Boolean((range > 0 && viewport) || (pinnedClose && pinnedClose.time!==available.at(-1)?.time));
+  const historical = rangeControls && Boolean(viewport || (pinnedClose && pinnedClose.time!==available.at(-1)?.time));
   const historyAction = loadingOlder ? '正在加载更早日线' : earlier.exhausted ? '已达当前数据范围' : olderError ? '重试加载更早日线' : '加载更早日线';
   const HistoryIcon = loadingOlder ? LoaderCircle : earlier.exhausted ? Check : olderError ? RotateCcw : History;
   function returnToLatest() {
     cancelMove();
-    setViewport(null);
+    if(viewport && 'count' in viewport && !range) setViewport({endTime:available.at(-1)!.time,count:viewport.count});
+    else setViewport(null);
     setHoverTime(null);
     setActiveTime(null);
     setPinned(false);
     chartElement.current?.focus({preventScroll:true});
   }
   function selectRange(value: number) {
-    if (value === range) return;
+    autoCount.current=0;
+    if (value===range && !viewport && !olderError) {
+      if(value===0) void expandHistory();
+      return;
+    }
+    setOlderError('');
     cancelMove();
     setHoverTime(null);
-    if (value) setViewport(chartRangeWindow(available, value, viewport?.endTime ?? null, pinnedVisible ? activeTime : null));
+    setViewport(value ? chartRangeWindow(daily, value, viewport?.endTime ?? null, pinnedVisible ? activeTime : null) : null);
     setRange(value);
     if (rememberView) writePreference(rangeKey, String(value));
   }
-  const canPan = !partial && range > 0 && (valid.length < available.length || Boolean(loadOlder && !earlier.exhausted));
+  function adjustViewport(a:number,b:number) {
+    if(!available[b])return;
+    cancelMove();setHoverTime(null);
+    setViewport(a===0 && b===available.length-1 ? null : {endTime:available[b].time,count:b-a+1});
+  }
+  function choosePeriod(choice:Resolution) {
+    if(choice===resolution)return;
+    if(viewport && 'count' in viewport && valid[0]) {
+      setViewport({days:Math.max(1,(Date.parse(valid.at(-1)!.time)-Date.parse(valid[0].time))/86400000),endTime:valid.at(-1)!.time});
+    }
+    cancelMove();setHoverTime(null);setResolution(choice);
+  }
+  const canPan = !partial && (range > 0 || !!viewport) && (valid.length < available.length || Boolean(loadOlder && !earlier.exhausted));
   const {min,max,axisLabels} = useMemo(()=>{
     let low=Infinity,high=-Infinity;
     for(const bar of valid){
@@ -265,7 +298,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     const end = Math.max(pan.firstEnd, Math.min(latest, pan.startEnd - shifted));
     const endTime = pan.bars[end].time;
     const count = pan.firstEnd + 1;
-    if (end === latest) setViewport(null);
+    if (end===latest && !(viewport && 'count' in viewport)) setViewport(null);
     else setViewport(previous => previous && 'count' in previous && previous.endTime === endTime && previous.count === count ? previous : {endTime, count});
     setHoverTime(null);
     return shifted > 0 && end === pan.firstEnd;
@@ -302,7 +335,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
       return;
     }
     const bar = valid[pointerIndex(event.clientX, event.currentTarget.getBoundingClientRect())];
-    if(bar){setActiveTime(bar.time);setPinned(Boolean(onAlertFromClose));setHoverTime(null);}
+    if(bar){setActiveTime(bar.time);setPinned(true);setHoverTime(null);}
   }
   function cancelPointer(event: PointerEvent<SVGSVGElement>) {
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -325,24 +358,30 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
         return;
       }
       setActiveTime(movement.bar.time);
-      if (movement.viewport !== undefined) setViewport(movement.viewport);
+      if (movement.viewport !== undefined) setViewport(movement.viewport ?? (viewport && 'count' in viewport?{endTime:available.at(-1)!.time,count:viewport.count}:null));
     }
-    if (onAlertFromClose) setPinned(true);
+    setPinned(true);
   }
   const modeButtons = closeOnly ? <span className="muted market-chart__mode">收盘走势</span> :
     <div className="segmented segmented--small market-chart__mode" role="group" aria-label="图表形态">
       <button className={mode==='line'?'is-active':''} aria-pressed={mode==='line'} onClick={()=>setMode('line')}><ChartNoAxesCombined size={15}/>走势</button>
       <button className={mode==='candle'?'is-active':''} aria-pressed={mode==='candle'} onClick={()=>setMode('candle')}><ChartCandlestick size={15}/>K线</button>
     </div>;
+  const periodButtons=showPeriods && <div className="segmented segmented--small market-chart__scale" role="group" aria-label="日线聚合">
+    {([['auto','自动'],['day','日'],['week','周'],['month','月']] as const).map(([key,title])=><button key={key} type="button"
+      aria-pressed={resolution===key} className={resolution===key?'is-active':''} onClick={()=>choosePeriod(key)}>{title}</button>)}
+  </div>;
+  const periodName=period==='day'?'日':period==='week'?'周':'月';
   const rangeButtons = rangeControls &&
     <div className="segmented segmented--small market-chart__range" role="group" aria-label="图表区间">
-      {ranges.map(([value,text])=><button key={value} className={range===value?'is-active':''} aria-pressed={range===value} onClick={()=>selectRange(value)}>{text}</button>)}
+      {ranges.map(([value,text])=><button key={value} className={range===value && !(viewport && 'count' in viewport)?'is-active':''} aria-pressed={range===value && !(viewport && 'count' in viewport)} onClick={()=>selectRange(value)}>{text}</button>)}
     </div>;
   const rangeLabel = ranges.find(([value]) => value === range)?.[1];
   const showOptions = workspacePage && (rangeControls || !closeOnly);
   const toolbar = <div className="market-chart__toolbar" data-mobile-options={showOptions ? true : undefined}>
     {toolbarLeading}
     {modeButtons}
+    {periodButtons}
     {rangeButtons}
     {showOptions && <button type="button" className="button market-chart__options"
       ref={optionsTrigger} aria-haspopup="dialog" aria-expanded={optionsOpen}
@@ -355,7 +394,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     {toolbarAction ? <div className="market-chart__controls">{toolbar}{toolbarAction}</div> : toolbar}
     {!active?<div className="market-chart__empty">当前周期暂无有效行情</div>:<>
       <div className="market-chart__readout" data-chart-actions={Boolean(onAlertFromClose || loadOlder || historical) || undefined}>
-        <div className="market-chart__values" data-mode={mode} aria-live={hoverTime?'off':'polite'}><time dateTime={intraday ? active.time : barDate(active)}><span className="market-chart__date-label">{mode==='candle' ? 'K 线' : '收盘'}</span>{barDate(active,intraday)}</time>{mode==='candle'&&<><span>开 <b>{formatPrice(active.open)}</b></span><span>高 <b>{formatPrice(active.high)}</b></span><span>低 <b>{formatPrice(active.low)}</b></span></>}<span className="market-chart__value-close">收 <b>{formatPrice(active.close)}</b></span>{triggerTimes?.has(active.time) && <span className="market-chart__trigger-label">规则触发</span>}</div>
+        <div className="market-chart__values" data-mode={mode} aria-live={hoverTime?'off':'polite'}><time dateTime={intraday ? active.time : barDate(active)}><span className="market-chart__date-label">{period!=='day'?periodName+'线':mode==='candle' ? 'K 线' : '收盘'}</span>{barDate(active,intraday)}</time>{mode==='candle'&&<><span>开 <b>{formatPrice(active.open)}</b></span><span>高 <b>{formatPrice(active.high)}</b></span><span>低 <b>{formatPrice(active.low)}</b></span></>}<span className="market-chart__value-close">收 <b>{formatPrice(active.close)}</b></span>{triggerTimes?.has(active.time) && <span className="market-chart__trigger-label">规则触发</span>}</div>
         {(onAlertFromClose || loadOlder || historical) && <div className="market-chart__readout-actions">
           {loadOlder && <button type="button" className="button button--ghost market-chart__navigation" aria-disabled={loadingOlder || earlier.exhausted}
             data-history-end={earlier.exhausted || undefined} aria-label={historyAction} title={historyAction} onClick={()=>void expandHistory()}>
@@ -393,7 +432,9 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
         </g>}
         <text className="market-chart__axis" x="8" y={height-10} visibility={hideFirstDate ? 'hidden' : undefined}>{firstDate}</text>
         <text className="market-chart__axis" x={plotWidth+8} y={height-10} textAnchor="end" visibility={hideLastDate ? 'hidden' : undefined}>{lastDate}</text>
-      </svg><div className="market-chart__caption">
+      </svg>
+      {showPeriods && workspacePage!=='research' && !partial && <TimeNavigator bars={available} shown={valid} onChange={adjustViewport}/>}
+      <div className="market-chart__caption">
         {!closeOnly && showRangeChange && change !== null && <span>区间收盘涨跌 <b className={colorClass(change)}>{signed(change)}%</b></span>}
         {triggerTimes?.size ? <span className="market-chart__trigger-legend"><i aria-hidden="true"/>历史触发</span> : null}
         {label && <span className="market-chart__footnote">{label}</span>}
@@ -408,6 +449,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     {optionsOpen && createPortal(
       <Modal title="图表选项" variant="center" className="modal--market-options" onClose={closeOptions} restoreFocus={false}>
         {!closeOnly && <section><h3>形态</h3>{modeButtons}</section>}
+        {periodButtons && <section><h3>日线聚合</h3>{periodButtons}</section>}
         {rangeControls && <section><h3>区间</h3>{rangeButtons}</section>}
       </Modal>, document.body,
     )}

@@ -21,7 +21,7 @@ import { createNewsService } from './news.ts';
 import { newsArchivePage } from './news-archive.ts';
 import { assetNewsArticle, assetNewsBrief, assetNewsPriceContext } from './news-brief.ts';
 import { answerAssetResearch } from './asset-research.ts';
-import { dailyBarsAroundTime, dailyPageForAnchor, rememberOlderDailyPage } from './chart-history.ts';
+import { dailyBarsAroundTime, dailyPageForAnchor, rememberOlderDailyPage, mainlandPage } from './chart-history.ts';
 import { triggerPriceContext } from './trigger-price-context.ts';
 import { MAX_RESEARCH_ARTICLES } from '../shared/research.ts';
 import { addNewsTopic, newsTopics, removeNewsTopic } from './news-topics.ts';
@@ -558,6 +558,13 @@ export function createApplication(options: Options) {
     const time = Date.parse(before);
     if (!Number.isFinite(time) || new Date(time).toISOString() !== before || time > now().getTime()) {
       throw new AppError('日线游标无效');
+    }
+    if (instrument.market==='cn' && market) {
+      const page=await mainlandPage(market,instrument,before,now(),options.fetchImpl);
+      if (store.get<Position>('positions', position!.id)?.instrumentId!==instrument.id) throw new AppError('关注已更改',409);
+      rememberOlderDailyPage(store,instrument,before,page.bars);
+      await sendWorkspaceJson(req,res,page);
+      return;
     }
     const providerOptions = { fetchImpl: options.fetchImpl, now };
     const bars = instrument.market === 'crypto'

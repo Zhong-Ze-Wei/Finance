@@ -83,3 +83,39 @@ export function stepChartSelection(bars: Bar[], visible: Bar[], time: string, di
   const nextEnd = end + direction;
   return {bar, viewport: nextEnd === bars.length - 1 ? null : {endTime: bars[nextEnd].time, count: visible.length}};
 }
+
+export type Resolution = 'day'|'week'|'month'|'auto';
+export function resolvePeriod(choice:Resolution,width:number,bars:Bar[],range:number):Exclude<Resolution,'auto'> {
+  if(choice!=='auto') return choice;
+  const count=limitChartBars(bars,range).length;
+  const readable=Math.max(36,Math.floor((width-76)/4.2));
+  return count<=readable?'day':count<=readable*5?'week':'month';
+}
+export function periodKey(bar:Bar,period:Resolution) {
+  const d=bar.sessionDate ?? bar.time.slice(0,10);
+  if(period==='month') return d.slice(0,7);
+  if(period!=='week')return d;
+  const t=Date.parse(d);
+  return new Date(t-((new Date(t).getUTCDay()+6)%7)*dayMs).toISOString().slice(0,10);
+}
+export function rollBars(daily:Bar[],period:Resolution) {
+  if(period==='day'||period==='auto')return daily;
+  const result:Bar[]=[];
+  let previous='';
+  for(const bar of daily) {
+    const key=periodKey(bar,period);
+    if(previous!==key) {
+      result.push({...bar});previous=key;continue;
+    }
+    const item=result.at(-1)!;
+    if(+bar.high>+item.high)item.high=bar.high;
+    if(+bar.low<+item.low)item.low=bar.low;
+    item.time=bar.time;item.sessionDate=bar.sessionDate;item.close=bar.close;
+    item.volume=item.volume!==undefined && bar.volume!==undefined ? String(+item.volume + +bar.volume):undefined;
+  }
+  return result;
+}
+export function windowIndices(bars:Bar[],shown:Bar[]) {
+  if (!shown.length)return {start:0,end:0};
+  return {start:selectedBarIndex(bars,shown[0].time),end:selectedBarIndex(bars,shown.at(-1)!.time)};
+}
