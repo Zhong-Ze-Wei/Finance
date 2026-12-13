@@ -109,7 +109,7 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   const prices=studyPrices(bars,suppress,moments,excluded);
   if(!prices)notes.push('这个区间没有可用的收盘数据。');
   else if(prices.first!==from||prices.last!==to)notes.push('区间统计仅覆盖 '+prices.first+' 至 '+prices.last+' 的有效收盘。');
-  const recent=store.db.prepare("SELECT value FROM records WHERE collection='newsItems' AND EXISTS (SELECT 1 FROM json_each(value,'$.instrumentIds') WHERE value=?)")
+  const recent=store.db.prepare("SELECT value FROM records WHERE collection='newsItems' AND EXISTS (SELECT 1 FROM json_each(records.value,'$.instrumentIds') WHERE value=?)")
     .iterate(i.id);
   const archive:Moment[]=[];
   const seen=new Set<string>();

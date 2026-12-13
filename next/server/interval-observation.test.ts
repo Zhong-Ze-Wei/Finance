@@ -1,0 +1,94 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {MarketBook} from './discovery/book.ts';
+import {Store} from './store.ts';
+import {getSettings,saveSettings} from './domain.ts';
+import {intervalStudy,askInterval} from './research-interval.ts';
+import {clientObservation,observation,observe} from './observation.ts';
+import {rollBars,resolvePeriod} from '../web/chart-data.ts';
+import {toBar} from './discovery/sources.ts';
+import {mainlandPage} from './chart-history.ts';
+import {watchInstrument,templates} from '../shared/screen.ts';
+import type {EventRecord} from '../shared/contracts.ts';
+import {screen} from './discovery/screener.ts';
+
+const when=new Date('2026-07-08T10:00:00.000Z');
+const daily=(n:number,close:number)=>({day:'2026-07-0'+n,open:close,close,high:close+.01,low:close-.01,volume:50000,amount:90000});
+const bars=[daily(1,2.01),daily(2,2),daily(3,1.01),daily(6,1.02),daily(7,1.04)];
+const instrument=watchInstrument({code:'512480',venue:'SSE',category:'sector',name:'样本ETF',values:{},issues:[],available:true,trail:[],comparable:5});
+const span={from:'2026-07-02',to:'2026-07-06'};
+const setup=()=>{
+  const store=new Store(),book=new MarketBook();
+  const p=getSettings(store);p.ai.enabled=true;p.news.enabled=true;saveSettings(store,p);
+  store.put('instruments',instrument);
+  store.put('positions',{id:'own',instrumentId:instrument.id,account:'不可外传'});
+  const packageOf=(rows:typeof bars)=>({value:{source:'eastmoney' as const,rows,name:instrument.name,total:rows.length,rejected:0},received:when.toISOString()});
+  book.save({id:instrument.priceId,history:packageOf(bars),adjusted:packageOf(bars.map((b,i)=>i<2?daily(i+1,b.close/2):b))});
+  const news={id:'n',title:'同期报道',url:'https://example.invalid/n',source:'媒体',instrumentIds:[instrument.id],publishedAt:'2026-07-01T18:00:00Z',receivedAt:'2026-07-02T01:00:00Z',status:'pending'};
+  store.put('newsItems',news);
+  store.put('newsItems',{...news,id:'late',title:'补录',url:'javascript:bad',receivedAt:'2026-07-07T02:00:00Z'});
+  store.put('newsItems',{...news,id:'future',title:'不在区间',url:'https://example.invalid/n2',publishedAt:'2026-07-06T17:00:00Z'});
+  store.put('newsItems',{...news,id:'hidden',title:'不相关',url:'https://example.invalid/n3',instrumentIds:['other']});
+  store.put('events',{id:'e',positionId:'own',kind:'rule',title:'工作区私有信息',occurredAt:'2026-07-03T10:00:00Z',channelIds:[]});
+  return {store,book};
+};
+test('区间事件按市场日期、关联资产与归档时间筛选，折算时不展示虚假跌幅或泄漏提醒',async()=>{
+  const {store,book}=setup();
+  try{
+    const id={position:'own'};
+    const study=intervalStudy(store,book,id,span,when);
+    assert.equal(study.prices?.change,null);assert.equal(study.prices?.count,3);
+    assert.equal(study.news.count,2);
+    assert.equal(study.moments.find(m=>m.title==='补录')?.url,undefined);
+    assert.ok(study.moments.some(m=>m.kind==='action'&&m.title.includes('折算')));
+    assert.ok(study.moments.some(m=>m.kind==='alert'));
+    const adjusted=intervalStudy(store,book,id,{...span,basis:'adjusted',known:'then'},when);
+    assert.equal(adjusted.prices?.change,2);
+    assert.equal(adjusted.news.count,1);
+    assert.equal(adjusted.moments.find(m=>m.kind==='news')?.date,'2026-07-02');
+    assert.throws(()=>intervalStudy(store,book,id,{...span,to:'2026-08-01'},when));
+    assert.throws(()=>intervalStudy(store,book,{position:'other'},span,when));
+    const answer=await askInterval(store,book,id,{span,question:'复盘'},when,{complete:async m=>{
+      assert.doesNotMatch(m.prompt,/不可外传|工作区私有信息|不相关|不在区间/);
+      assert.match(m.prompt,/同期报道/);
+      return {model:'offline',content:'本地回执'};
+    }});
+    assert.equal(answer.answer,'本地回执');
+  }finally{store.close();book.close();}
+});
+test('时间聚合遵循 OHLC，拉取更早收盘只读取早于游标的交易日',async()=>{
+  const {store,book}=setup();
+  try{
+    const shown=rollBars(bars.map(toBar),'week');
+    assert.equal(shown.length,2);assert.equal(shown[0].open,'2.01');assert.equal(shown[0].close,'1.01');
+    assert.equal(shown[0].volume,'150000');
+    assert.equal(resolvePeriod('day',380,bars.map(toBar),0),'day');
+    const page=await mainlandPage(book,instrument,bars.map(toBar)[3].time,when);
+    assert.equal(page.bars.length,3);assert.equal(page.exhausted,true);
+    assert.equal(page.bars.at(-1)?.sessionDate,'2026-07-03');
+  }finally{store.close();book.close();}
+});
+test('匿名统计按上海日期分桶，排除测试、预览、敏感输入，跨日及工作区独立',()=>{
+  const s=new Store(),other=new Store();
+  try{
+    const at=new Date('2026-07-07T16:01:00Z');
+    assert.equal(clientObservation(s,+at,[{kind:'watch'}]),false);
+    s.put('prefs',{id:'usage',enabled:true});
+    assert.equal(clientObservation(s,+at,[{kind:'watch',code:'510300'}]),false);
+    assert.equal(clientObservation(s,+at,[{kind:'watch',ms:123}]),true);
+    observe(s,+at-120000,{http:1},{http:98});
+    observe(s,+at,{http:1},{http:130});
+    for(const [id,kind,status] of [['a','test','accepted'],['b','rule','preview'],['c','rule','accepted']] as const){
+      s.put<EventRecord>('events',{id,kind,occurredAt:at.toISOString(),title:'私有标题',body:'test@example.invalid',channelIds:['ch'],evidence:{}});
+      s.put('deliveries',{id:id+':ch',eventId:id,channelId:'ch',status,attempts:1,acceptedAt:at.toISOString()});
+    }
+    const view=observation(s,when,1);
+    assert.equal(view.totals['ui.watch'],1);assert.equal(view.totals.http,1);
+    assert.equal(view.latency.http.p95,150);
+    assert.equal(view.totals.triggers,2);assert.equal(view.totals.tests,1);
+    assert.equal(view.totals['delivery.accepted'],1);assert.equal(view.totals.deliveries,1);
+    assert.equal(observation(s,when,7).totals.http,2);
+    assert.ok(!JSON.stringify(view).includes('example.invalid'));
+    assert.deepEqual(observation(other,when,1).totals,{});
+  }finally{s.close();other.close();}
+});

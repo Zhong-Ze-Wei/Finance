@@ -39,6 +39,7 @@ export function flushObservation(store:Store,at=Date.now(),force=false) {
   }catch { /* Telemetry cannot prevent alerts or change the result of an HTTP request. */ }
 }
 export function observe(store:Store,at:number,counts:Record<string,number>,timings:Record<string,number>={}) {
+  if(!store.db.isOpen)return;
   let map=pending.get(store);
   if(!map)pending.set(store,map=new Map());
   const id=mainlandTime(at).date;
@@ -55,7 +56,7 @@ export function observeHTTP(store:Store,now:()=>Date):RequestHandler {
     const t=performance.now();
     // These labels are a fixed set. Never append URLs, payloads, identities or error text.
     const family=/^\/dashboard/.test(req.path)?'dashboard':/\/bars\b/.test(req.path)?'chart':/^\/discovery/.test(req.path)?'discovery'
-      :/\/research\/ask|\/analysis/.test(req.path)?'qa':/^\/news/.test(req.path)?'news':/^\/instruments/.test(req.path)?'search':'other';
+      :/\/research\/ask|\/interval\/ask|\/analy(?:ze|sis)/.test(req.path)?'qa':/^\/news/.test(req.path)?'news':/^\/instruments/.test(req.path)?'search':'other';
     const probe=req.get('X-Finance-Probe')==='1';
     let done=false;
     function finish(abort:boolean) {

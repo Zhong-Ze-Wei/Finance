@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {AddressInfo} from 'node:net';
+import {once} from 'node:events';
+import type {Channel,Delivery,EventRecord} from '../shared/contracts.ts';
+import {type DiscoveryRow} from '../shared/discovery.ts';
+import {type SavedScreen,templates,atom} from '../shared/screen.ts';
+import {examples} from '../shared/screen-draft.ts';
+import {MarketBook} from './discovery/book.ts';
+import {Store} from './store.ts';
+import {createApplication} from './app.ts';
+import {createDeliveryService} from './notifications.ts';
+import {parseHistory,parseCloses,parseShanghai} from './discovery/sources.ts';
+import {parseSecondary} from './discovery/secondary.ts';
+import {priceFactors,aligned} from './discovery/factors.ts';
+import {mergeHistory,slotAt} from './discovery/update.ts';
+import {calendarConflicts} from './discovery/calendar.ts';
+import {readSpec} from './discovery/spec.ts';
+import {compile} from './discovery/expression.ts';
+import {draftScreen,simpleDraft} from './discovery/draft.ts';
+import {screen,evaluate} from './discovery/screener.ts';
+import {screenTick,deliveryDue,saveSubscription,viewSubscription} from './discovery/subscriptions.ts';
+
+const row=(code:string,amount:number,benchmark='沪深300指数',price=1):DiscoveryRow=>({
+  name:'样本'+code,code,category:'broad',venue:code.startsWith('5')?'SSE':'SZSE',available:true,values:{med20:amount,price,dd252:-16,above60:3,fee:.24,rank756:17},
+  benchmark,issues:[],trail:[1,2],comparable:900,
+});
+const day=(i:number)=>'2026-12-'+String(i).padStart(2,'0');
+const at=(i:number,hour=12)=>new Date(day(i)+'T'+String(hour).padStart(2,'0')+':00:00.000Z');
+function publish(b:MarketBook,i:number,rows:DiscoveryRow[],complete=true) {
+  const counts={listed:rows.length,total:rows.length,priced:rows.length};
+  return b.publish({day:day(i),universe:rows.length,coverage:1,venues:{SSE:counts,SZSE:counts},
+    mapped:rows.length,actions:rows.length,adjusted:rows.length,baseDays:[day(i-2),day(i-1),day(i)],
+    calendarFrom:'2021-01-01',calendarTo:'2026-12-31',problems:[],complete},rows,at(i));
+}
+const standard=()=>structuredClone(templates[0].spec);
+const saved=():SavedScreen=>({id:'a',version:1,name:'观察',createdAt:at(7).toISOString(),updatedAt:at(7).toISOString(),spec:{...standard(),where:atom('med20','gte',100)}});
+const destination:Channel={id:'notify',enabled:true,version:1,name:'隔离测试',kind:'email',config:{to:'test@example.invalid',preview:false}};
+const options={screenVersion:1,version:0,mode:'change',enabled:true,channelIds:['notify'],versions:{notify:1},quiet:true,hour:21,afterDays:2,changes:['entered','left','replaced','retained','restored']};
+function setup(){
+  const s=new Store();
+  const b=new MarketBook();
+  const f=saved();
+  s.put('channels',destination);
+  s.put('screens',f);
+  const sub=saveSubscription(s,f,options,at(7));
+  return {s,b,sub,f};
+}
+test('历史数据拒绝串码、长度错误和未来数据，份额换算与补缺不改变价格口径',()=>{
+  const packet={data:{market:1,code:'510300',dktotal:4,klines:[
+    '2026-12-07,1,1,1,1,500,50000','2026-12-08,1,3,2,1,10,10','2026-12-09,1,2,2,1,200,30000','2026-12-10,1,1,1,1,1,100',
+  ]}};
+  const history=parseHistory(JSON.stringify(packet),'sh510300',day(9));
+  assert.equal(history.rows.length,2);assert.equal(history.rejected,1);
+  assert.equal(history.rows[0].volume,50000);
+  assert.throws(()=>parseHistory(JSON.stringify(packet),'sz510300',day(9)));
+  assert.equal(aligned(history.rows,[day(7),day(8),day(9)]).length,1);
+  assert.equal(calendarConflicts(history.rows,day(7),day(9)).length,1);
+  const sh=JSON.stringify({pageHelp:{total:1,data:[{STAT_DATE:day(9),SEC_CODE:'510300',SEC_NAME:'样本',TOT_VOL:'1,234.00'}]}});
+  assert.equal(parseShanghai(sh,day(9))[0].shares,12340000);
+  assert.throws(()=>parseShanghai(sh,day(8)));
+  assert.equal(parseCloses('v_sh510300="~foo~510300"',['sh510300'],day(9)).size,0);
+  assert.equal(slotAt(+at(10,13)),'2026-12-10@1245');
+  const newTail={...history,rows:history.rows.slice(-1)};
+  assert.equal(mergeHistory(history,newTail).rows.length,2);
+  assert.equal(mergeHistory(history,newTail,true).rows.length,1);
+});
+test('备用日线按前收参考校正份额折算，保留原价，不凭空产生分红',()=>{
+  const result=parseSecondary(JSON.stringify([{code:'cn_512480',status:0,hq:[
+    ['2026-07-03','1','1.01','.01','1%','1','1.02','123','12'],
+    ['2026-07-02','2','2','0','0%','2','2','200','18'],
+  ]}]),['sh512480'],'2026-07-03').get('sh512480')!;
+  assert.equal(result.history?.value.rows[0].close,2);
+  assert.equal(result.adjusted?.value.rows[0].close,1);
+  assert.equal(result.actions,undefined);
+});
+test('长期、趋势、回归因子不使用未来值，短历史保持未知',()=>{
+  const flat=Array(2520).fill(10);
+  assert.equal(priceFactors(flat).rank2520,50);
+  assert.equal(priceFactors(flat.slice(1)).rank2520,undefined);
+  assert.equal(priceFactors(flat).z60,undefined);
+  const close=[...Array(20).fill(10),9,9,11,11];
+  assert.equal(priceFactors(close.slice(0,-1)).trend,-1);
+  assert.equal(priceFactors(close).turn,0);
+  assert.equal(priceFactors(close).trend,1);
+  const regression=Array.from({length:60},(_,i)=>10+i*.03+(i%2)*.01);
+  assert.ok(priceFactors([...regression,6]).z60!<0);
+  assert.equal(priceFactors([...regression,6]).fit60,priceFactors([...regression,30]).fit60);
+});
+test('公式拒绝非法单位、代码、循环引用、未知字段及超预算条件，缺失经过排除仍为未知',()=>{
+  for(const t of templates)assert.deepEqual(readSpec(t.spec),t.spec);
+  const formula=(formula:string)=>[{name:'因子',key:'f_test',formula}];
+  const score=compile(formula('abs(dd252) / vol60'));
+  assert.equal(score({dd252:-15,vol60:12}).f_test,1.25);
+  assert.equal(score({dd252:-15,vol60:0}).f_test,undefined);
+  for(const f of ['med20 + fee','fetch(1)','price.constructor','process.env','f_test+1','1e999'])assert.throws(()=>compile(formula(f)),f);
+  for(const where of [{field:'constructor',op:'eq',value:0},{any:[]},{all:Array(55).fill(atom('price','gt',0))},{during:{days:22,atLeast:1,where:atom('price','gt',1)}}])
+    assert.throws(()=>readSpec({...standard(),where}));
+  assert.equal(evaluate({not:atom('fee','lt',.3)},()=>undefined),null);
+  assert.equal(evaluate({any:[atom('fee','lt',.3),atom('price','gte',1)]},k=>k==='price'?1:undefined),true);
+});
+test('多日筛选固定历史版本，回放不读后来修订，缺失与未进入排名分开',()=>{
+  const b=new MarketBook();
+  try {
+    const a=row('510300',500),c=row('159919',400),e=row('510500',250,'中证500指数');
+    const old=publish(b,7,[a,c,e]);
+    assert.equal(old.id,publish(b,7,[a,c,e]).id);
+    assert.equal(old.id,publish(b,7,[a],false).id);
+    const next=publish(b,8,[c,a,e]);
+    const spec=readSpec({...standard(),where:{during:{days:2,atLeast:2,where:atom('med20','gte',300)}}});
+    assert.equal(screen(b,b.snapshot(old.id)!,spec).uncertainCodes.size,2);
+    const ranked=screen(b,b.snapshot(next.id)!,spec);
+    assert.equal(ranked.groups.length,1);assert.equal(ranked.groups[0].count,2);
+    assert.equal(ranked.groups[0].representative.code,'510300');
+    assert.equal(ranked.explain('510500')?.result,false);
+    b.publish({...old,day:day(7)},[row('510300',50)],at(9));
+    assert.equal(screen(b,b.snapshot(next.id)!,spec).groups[0].count,2);
+    const top=screen(b,b.snapshot(next.id)!,readSpec({...standard(),group:false,top:{n:1,by:'index'}}));
+    assert.equal(top.groups.length,2);
+    assert.match(top.explain(c.code)!.unknown.join(''),/排名/);
+  }finally{b.close();}
+});
+test('常用中文请求离线可解释，AI 只生成有界条件，缺字段不能删去后执行',async()=>{
+  for(const phrase of examples)assert.ok(simpleDraft(phrase)?.spec,phrase);
+  const d=simpleDraft(examples[0])!.spec!;
+  assert.deepEqual(d.where,{all:[atom('above60','gte',2),atom('dd252','lte',-15),atom('med20','gt',3000)]});
+  const m=simpleDraft('成交额中位数大于1.2亿')!.spec!;
+  assert.deepEqual(m.where,{all:[atom('med20','gt',12000)]});
+  assert.equal(simpleDraft('一年回撤超过20%，并且必须神秘指标合格'),undefined);
+  let requests=0;
+  const answer=(v:unknown)=>({complete:async()=>{requests++;return {model:'offline',content:JSON.stringify({assumptions:[],issues:[],spec:v})};}});
+  for(const s of ['回撤超过20%同时估值低','资金净流入','开通订阅发邮件','港股ETF'])assert.equal((await draftScreen({prompt:s},answer(d))).spec,undefined);
+  assert.equal(requests,0);
+  assert.deepEqual((await draftScreen({prompt:'复杂条件',method:'ai'},answer(d))).spec,d);
+  await assert.rejects(()=>draftScreen({prompt:'复杂条件',method:'ai'},answer({...d,channelIds:['x']})),/未通过/);
+});
+test('首次不发、静默到八点、同日修订和重跑不重复发送，停订阻止队列外发',async()=>{
+  const {s,b,sub,f}=setup();
+  try {
+    publish(b,7,[row('510300',700)]);
+    screenTick(b,s,at(7));
+    assert.equal(viewSubscription(s,f.id).latest?.mode,'baseline');
+    assert.equal(s.list('events').length,0);
+    publish(b,8,[row('159919',800),row('510300',500)]);
+    screenTick(b,s,at(8,15));
+    assert.equal(viewSubscription(s,f.id).latest?.changes[0].kind,'replaced');
+    assert.equal(viewSubscription(s,f.id).due,at(9,0).toISOString());
+    screenTick(b,s,at(9,0));screenTick(b,s,at(9,1));
+    assert.equal(s.list<Delivery>('deliveries').length,1);
+    publish(b,8,[row('159919',804),row('510300',500)]);
+    screenTick(b,s,at(9,3));
+    assert.equal(s.list('events').length,1);
+    assert.equal(s.list<EventRecord>('events')[0].kind,'report');
+    assert.equal(deliveryDue(at(8),{...sub,mode:'weekly'},day(8)),at(11,13).toISOString());
+    saveSubscription(s,f,{...options,enabled:false,version:1},at(9));
+    const service=createDeliveryService({store:s,now:()=>at(9,13),isDemo:()=>false,canDeliver:()=>true,
+      transportFactory:(()=>{throw new Error('must not call transport');}) as never});
+    await service.drain();
+    assert.match(s.list<Delivery>('deliveries')[0].lastError!,/已取消/);
+  }finally{s.close();b.close();}
+});
+test('缺报价、旧渠道和重复调度不会误判退出，恢复与有效退出分开',()=>{
+  const {s,b,f}=setup();
+  try{
+    publish(b,7,[row('510300',800)]);screenTick(b,s,at(7));
+    publish(b,8,[{...row('510300',700),available:false}]);screenTick(b,s,at(8));
+    assert.equal(viewSubscription(s,f.id).latest?.held,1);
+    assert.equal(s.list('events').length,0);
+    publish(b,9,[row('510300',400)]);screenTick(b,s,at(9));
+    assert.equal(viewSubscription(s,f.id).latest?.changes[0].kind,'restored');
+    publish(b,10,[row('510300',40)]);screenTick(b,s,at(10));
+    assert.equal(viewSubscription(s,f.id).latest?.changes[0].kind,'left');
+    s.put('channels',{...destination,version:2});
+    assert.ok(viewSubscription(s,f.id).blocked);
+    assert.throws(()=>saveSubscription(s,f,{...options,version:1},at(11)),/收件配置/);
+    publish(b,11,[row('510300',900)],false);screenTick(b,s,at(11));
+    assert.equal(s.list('events').length,2);
+  }finally{s.close();b.close();}
+});
+
+test('独立邮箱回执只执行一次，不把本地规则事件当测试',async()=>{
+  const {s,b}=setup();
+  try{
+    publish(b,7,[row('510300',50)]);screenTick(b,s,at(7));
+    publish(b,8,[row('510300',200)]);screenTick(b,s,at(8));screenTick(b,s,at(8));
+    const sent:string[]=[];
+    const transportFactory=()=>({sendMail:async(m:{to:string;text:string})=>{
+      assert.equal(m.to,'test@example.invalid');sent.push(m.text);return {messageId:'stub',rejected:[]};
+    },close:()=>{}});
+    const service=createDeliveryService({store:s,isDemo:()=>false,now:()=>at(8),transportFactory:transportFactory as never});
+    await service.drain();await service.drain();
+    assert.equal(sent.length,1);assert.match(sent[0],/新入选/);
+    assert.equal(s.list<Delivery>('deliveries')[0].status,'accepted');
+  }finally{s.close();b.close();}
+});
+test('私有发现 API 对照手配、草稿与保存版本，受限令牌与不同工作区均不能读取订阅',async()=>{
+  const market=new MarketBook();
+  const token='only-authorized-test-workspace-1234';
+  const alert='only-for-alerts-1234567890';
+  publish(market,7,[row('510300',5000),row('159919',3400),row('510500',50,'中证500指数')]);
+  const work=async()=>{
+    const store=new Store();
+    const {app}=createApplication({store,market,token,alertApiToken:alert,now:()=>at(7)});
+    const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+    const url='http://127.0.0.1:'+(server.address() as AddressInfo).port+'/api/v1';
+    const call=async(path:string,method='GET',body?:unknown,key=token,status=200)=>{
+      const response=await fetch(url+path,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+      const data=await response.json() as any;
+      assert.equal(response.status,status,path+' '+JSON.stringify(data).slice(0,120));return data;
+    };
+    return {store,call,close:()=>{server.close();store.close();}};
+  };
+  const a=await work(),c=await work();
+  try {
+    await a.call('/discovery/catalog','GET',undefined,'',401);
+    await a.call('/discovery/catalog','GET',undefined,alert,403);
+    const draft=await a.call('/discovery/drafts','POST',{prompt:examples[0]});
+    assert.equal(draft.availability.count,1);
+    assert.deepEqual(await a.call('/screens'),[]);
+    const manual=await a.call('/discovery/preview','POST',{spec:draft.spec});
+    const code=manual.groups[0].representative.code;
+    assert.equal(code,'510300');
+    const explain='/discovery/runs/'+manual.runId+'/explain/'+code;
+    assert.ok((await a.call(explain)).included);
+    await c.call(explain,'GET',undefined,token,410);
+    const id=(await a.call('/screens','POST',{name:'低位',spec:draft.spec},token,201)).id;
+    const path='/screens/'+id;
+    assert.deepEqual((await a.call(path+'/runs','POST',{})).groups,manual.groups);
+    const sub=await a.call(path+'/subscription','PUT',{...options,mode:'record',channelIds:[],versions:{}});
+    assert.equal(sub.latest.matched,manual.total);assert.equal(a.store.list('events').length,0);
+    await c.call(path+'/changes','GET',undefined,token,404);
+    await c.call(path+'/runs','POST',{},token,404);
+    await a.call(path,'PATCH',{version:1,name:'改版',spec:draft.spec});
+    assert.equal((await a.call(path+'/versions')).length,2);
+    assert.equal((await a.call(path+'/subscription')).subscription,undefined);
+    await a.call(path,'PATCH',{version:1,name:'冲突',spec:draft.spec},token,409);
+    await a.call(path+'?version=2','DELETE');
+    assert.equal(a.store.list('screenChanges').length,0);
+  }finally{a.close();c.close();market.close();}
+});

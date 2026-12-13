@@ -60,7 +60,7 @@ import { screen } from './discovery/screener.ts';
 import { discoveryRoutes } from './discovery/routes.ts';
 import type { MarketBook } from './discovery/book.ts';
 
-type Options = { market?:MarketBook; serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
+type Options = { measureHttp?:boolean; market?:MarketBook; serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const equal = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const gzipAsync = promisify(gzip);
@@ -239,7 +239,7 @@ export function createApplication(options: Options) {
     if (options.memberId && /^\/demo(?:\/|$)/i.test(req.path)) return res.status(403).json({error:'私有工作区读取真实行情。',code:'MEMBER_PROVIDER'});
     next();
   });
-  app.use('/api/v1',observeHTTP(store,now));
+  if(options.measureHttp!==false)app.use('/api/v1',observeHTTP(store,now));
   app.get('/api/v1/observation', tracked(async (req,res)=>{
     const days=Number(req.query.days ?? 7);
     if(![1,7,30,90].includes(days))throw new AppError('统计范围支持 1、7、30 或 90 天');

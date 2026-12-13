@@ -30,7 +30,7 @@ export async function checkRestore(snapshot: string) {
     assert.ok(expected.some(row=>row.collection==='settings'&&row.id==='app'),'Snapshot lacks application settings');
     store=new Store(restored);
     const beforeBoard=getBoard(store),token=randomBytes(32).toString('hex');
-    const {app}=createApplication({store,token,serverAiKey:'',fetchImpl:(async()=>{outbound++;throw new Error('Outbound provider calls forbidden during restore drill');}) as typeof fetch});
+    const {app}=createApplication({store,token,measureHttp:false,serverAiKey:'',fetchImpl:(async()=>{outbound++;throw new Error('Outbound provider calls forbidden during restore drill');}) as typeof fetch});
     server=app.listen(0,'127.0.0.1');await new Promise<void>((resolve,reject)=>{server!.once('listening',resolve);server!.once('error',reject);});
     const origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
     assert.equal((await fetch(`${origin}/dashboard`)).status,401,'Restored API must still require authentication');
