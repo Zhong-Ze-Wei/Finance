@@ -109,7 +109,7 @@ def prepare(folder, market, node):
         tree = revision + (':' + prefix if prefix else '')
         archive = temp / 'source.tar'
         subprocess.run(['git', 'archive', '--format=tar', '--output='+str(archive), tree, *PAYLOAD, *BUILD],
-                       cwd=ROOT, check=True)
+                       cwd=git('rev-parse', '--show-toplevel'), check=True)
         subprocess.run(['tar', '-xf', str(archive), '-C', str(stage)], check=True)
         # The build sees the committed source, no local .env files or VITE_ overrides.
         link = stage / 'node_modules'
