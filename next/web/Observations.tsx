@@ -19,6 +19,26 @@ function exportFile(data:Observation) {
   ])].map(row=>row.join(',')).join('\r\n');
   saveFile(data,contents,'csv');
 }
+function latestRules(data:Observation) {
+  const r=data.rules;
+  if(!r)return [];
+  const statuses=[[r.outside,'未达到条件'],[r.waitingReset,'等待再次穿越'],[r.step,'等待达到步长'],[r.cooldown,'上次处于冷却期'],
+    [r.completed,'一次性提醒已完成'],[r.triggered,'上次已触发'],[r.unobserved,'暂无有效判断']] as const;
+  return [
+    '当前启用 '+r.enabled+' 条规则，覆盖 '+r.targets+' 个关注项。'+r.email+' 条关联正式邮件，'+r.recordOnly+' 条仅记录。',
+    ...(r.enabled?['最近有效判断 · '+statuses.filter(([n])=>n).map(([n,label])=>n+' 条'+label).join('，')+'。']:[]),
+    ...(r.olderQuotes?['有 '+r.olderQuotes+' 个标的返回更早的报价，已保留原报价。']:[]),
+    ...(r.blocked?['当前有 '+r.blocked+' 条规则因报价问题暂停判断。']:[]),
+    '最近轮询 '+(r.pollAt?dateTime(r.pollAt):'暂无')+' · 调度心跳 '+(r.heartbeatAt?dateTime(r.heartbeatAt):'暂无')+' · 计划间隔 '+r.pollSeconds+' 秒。',
+  ];
+}
+function ruleCoverage(data:Observation) {
+  const n=(k:string)=>data.totals[k]??0;
+  return [
+    '本期 '+n('eligible')+' 次启用规则检查，'+n('evaluated')+' 次新观测，'+n('duplicate')+' 次重复或倒序，'+n('budgetStops')+' 次达到每日上限。',
+    '等待数据的检查中，报价不可用 '+(n('missingQuote')+n('invalidQuote'))+' 次，报价过期 '+n('staleQuote')+' 次，缺日线 '+n('missingHistory')+' 次，指标未就绪 '+n('missingFactor')+' 次，缺持仓或成本 '+(n('missingHolding')+n('missingCost'))+' 次。',
+  ];
+}
 function screenSummary(data:Observation) {
   const n=(k:string)=>data.totals['screen.'+k]??0;
   const x=data.screens;
@@ -37,6 +57,7 @@ function exportSummary(data:Observation) {
     '统计截至 '+dateTime(data.through)+'，运行计数始于 '+(data.first??'尚无记录')+'。',
     '',
     '提醒与投递',
+    ...latestRules(data),...ruleCoverage(data),
     '触发 '+n('triggers')+' 次，筛选变化通知 '+n('screenEvents')+' 次，仅记录 '+n('recordOnly')+' 次。测试 '+n('tests')+' 次已排除。',
     '正式投递 '+n('deliveries')+' 笔，服务商受理 '+n('delivery.accepted')+' 笔，失败 '+n('delivery.failed')+' 笔，状态未知 '+n('delivery.unknown')+' 笔，待处理 '+(n('delivery.pending')+n('delivery.sending'))+' 笔。受理不代表已送达。',
     '',
@@ -70,6 +91,7 @@ export default function Observations() {
     api<Observation>('/observation?days='+days,{signal:c.signal}).then(v=>{if(!c.signal.aborted)setData(v);}).catch(e=>{if(!c.signal.aborted)setFail(e.message);});
     return ()=>c.abort();
   },[days,revision]);
+  const lastRules=data?latestRules(data):[];
   const d=data?.totals??{};
   const n=(k:string)=>d[k]??0;
   const snapshot=data?.snapshot;
@@ -110,6 +132,11 @@ export default function Observations() {
         <small>{data.series[0].id} 至 {last?.id} · {cards.find(c=>c[0]===metric)?.[1]} · {peak>0?'单日最高 '+peak+' 次，出现在 '+data.series[values.indexOf(peak)].id:'本段暂无计数'}</small>
       </div>
       <p className="observe__sub">{n('recordOnly')} 次仅记录 · 排除 {n('tests')} 次测试 · {n('delivery.pending')+n('delivery.sending')} 待处理 · {n('delivery.failed')} 失败 · {n('attempts')} 次投递尝试。受理仅代表服务商已接单。</p>
+      {!!data.rules?.enabled && <div className="observe__rule" aria-label="启用规则的最近判断">
+        <strong>{lastRules[1]}</strong>
+        <small>{lastRules[0]}</small>
+        {(!!data.rules.blocked||!!data.rules.olderQuotes) && <small>{lastRules.slice(2,-1).join(' ')}</small>}
+      </div>}
       <div className="observe__market"><div><strong>沪深 ETF 收盘快照</strong>
         <span>{snapshot ? snapshot.day+' · 第 '+snapshot.revision+' 版':'正在等第一份快照'}</span></div>
         {snapshot && <><b>{snapshot.venues.SSE.priced+snapshot.venues.SZSE.priced} / {snapshot.universe} 只 · 覆盖 {pct(snapshot.coverage,1)}</b>
@@ -124,7 +151,9 @@ export default function Observations() {
         <p>新入选 {n('screen.entered')} 项 · 退出 {n('screen.left')} 项 · 更换代表 {n('screen.replaced')} 项 · 持续入选 {n('screen.retained')} 项 · 恢复可比 {n('screen.restored')} 项 · 离开目录 {n('screen.unlisted')} 项 · 缺数保留 {n('screen.held')} 项。</p>
       </details>
       <details><summary>规则执行与 AI 用量</summary>
-        <p>{n('eligible')} 次启用规则检查 · {n('evaluated')} 次新观测 · {n('duplicate')} 次重复观测 · {n('missingQuote')} 次缺报价 · {n('missingHistory')} 次缺日线 · {n('budgetStops')} 次达每日上限。</p>
+        {!data.rules?.enabled && data.rules && <p>{lastRules[0]}</p>}
+        {data.rules && <p>{lastRules.at(-1)}</p>}
+        {ruleCoverage(data).map(line=><p key={line}>{line}</p>)}
         <p>模型返回用量的任务 {n('ai.metered')} 个，共 {n('ai.tokens').toLocaleString()} tokens。查询工具调用 {n('ai.search')} 次，失败 {n('ai.failed')} 个，结果未知 {n('ai.unknown')} 个。</p>
       </details>
       <details><summary>接口耗时与可靠性</summary>

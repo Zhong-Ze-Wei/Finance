@@ -119,7 +119,8 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
   }
   function evaluateAll(unavailable?: ReadonlySet<string>) {
     let events = 0;
-    const counts={eligible:0,evaluated:0,missingQuote:0,budgetStops:0,missingHistory:0,duplicate:0};
+    const counts={eligible:0,evaluated:0,missingQuote:0,budgetStops:0,missingHistory:0,duplicate:0,
+      staleQuote:0,invalidQuote:0,missingHolding:0,missingCost:0,missingFactor:0};
     const views = new Map(getViews().map(v => [v.id, v]));
     const blocked = unavailable ?? new Set(store.list<{id:string;status?:string;error?:string}>('marketHealth')
       .filter(item => item.status === 'no_trade' || item.status === 'quote_error' ||
@@ -168,8 +169,17 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
         const old = store.get<RuleState>('ruleStates', rule.id);
         const result = evaluateRule(rule, view, view.quote, old, now(), [], factors);
         if(rule.enabled) {
-          if (old?.observationKey && result.state.observationKey===old.observationKey) counts.duplicate++;
-          else if(result.state.lastObservedAt && result.state.lastObservedAt!==old?.lastObservedAt) counts.evaluated++;
+          // observationKey identifies the rule inputs; it intentionally stays
+          // constant across quotes. Count the evaluator's decision for this tick.
+          switch(result.reason) {
+            case 'duplicate_or_out_of_order':counts.duplicate++;break;
+            case 'disabled_or_stale':counts.staleQuote++;break;
+            case 'invalid_quote':counts.invalidQuote++;break;
+            case 'holding_required':counts.missingHolding++;break;
+            case 'cost_required':counts.missingCost++;break;
+            case 'insufficient_data':counts.missingFactor++;break;
+            default:counts.evaluated++;
+          }
         }
         store.put('ruleStates', result.state);
         if (result.event) { enqueueEvent(store, result.event); events++; }

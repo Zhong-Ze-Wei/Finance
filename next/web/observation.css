@@ -9,6 +9,8 @@
 .observe__cards strong { font-size:24px; line-height:1.55; font-variant-numeric:tabular-nums; }
 .observe__plot > div { height:70px; display:flex; gap:2px; align-items:end; border-bottom:1px solid var(--border); margin-block-end:5px; }
 .observe__plot i { max-width:100%; flex:1; background:var(--accent); border-radius:3px 3px 0 0; }
+.observe__rule { display:grid; gap:5px; padding-inline-start:12px; border-inline-start:3px solid var(--accent); }
+.observe__rule strong { line-height:1.6; font-size:14px; }
 .observe__market { padding:16px; border:1px solid var(--border); border-radius:14px; background:var(--field); display:grid; gap:6px; }
 .observe__market b { color:var(--accent); }
 .observe details { border-bottom:1px solid var(--border); padding-block-end:10px; }

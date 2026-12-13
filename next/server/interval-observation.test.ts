@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {MarketBook} from './discovery/book.ts';
 import {Store} from './store.ts';
-import {getSettings,saveSettings} from './domain.ts';
+import {getSettings,saveSettings,createPosition,validateRule} from './domain.ts';
+import {createEngine} from './engine.ts';
 import {intervalStudy,askInterval} from './research-interval.ts';
 import {clientObservation,observation,observe} from './observation.ts';
 import {rollBars,resolvePeriod,timeTicks} from '../web/chart-data.ts';
@@ -101,6 +102,44 @@ test('时间聚合遵循 OHLC，拉取更早收盘只读取早于游标的交易
     assert.equal(page.bars.length,3);assert.equal(page.exhausted,true);
     assert.equal(page.bars.at(-1)?.sessionDate,'2026-07-03');
   }finally{store.close();book.close();}
+});
+test('同一规则的两笔新报价各统计一次，重复、过期和回退报价分开且最近判断不串版本',()=>{
+  const store=new Store();
+  let time=+when;
+  try{
+    const p=createPosition({holdingEnabled:false},instrument.id);
+    store.put('positions',p);store.put('instruments',instrument);
+    const rule=validateRule({positionId:p.id,metric:'price',operator:'below',threshold:'1',mode:'cross',
+      channelIds:[],initialTrigger:false});
+    store.put('rules',rule);
+    const q=(price:string)=>store.put('quotes',{id:instrument.id,instrumentId:instrument.id,price,
+      currency:'CNY',quality:'fresh',source:'private',asOf:new Date(time).toISOString(),receivedAt:new Date(time).toISOString()});
+    const engine=createEngine(store,{now:()=>new Date(time)});
+    const report=()=>observation(store,new Date(time),1);
+    q('2');engine.evaluateAll();
+    assert.equal(report().rules?.outside,1);
+    time+=60000;q('0.95');engine.evaluateAll();
+    assert.equal(report().rules?.triggered,1);
+    engine.evaluateAll();
+    time+=60000;q('0.94');engine.evaluateAll();
+    assert.equal(report().rules?.waitingReset,1);
+    time+=3*3600000;
+    engine.evaluateAll();
+    store.put('marketHealth',{id:instrument.id,status:'older_quote'});
+    engine.evaluateAll();
+    const result=report();
+    assert.equal(result.rules?.enabled,1);assert.equal(result.rules?.recordOnly,1);
+    assert.equal(result.rules?.blocked,1);assert.equal(result.rules?.olderQuotes,1);
+    assert.equal(result.totals.eligible,6);
+    assert.equal(result.totals.evaluated,3);
+    assert.equal(result.totals.staleQuote,1);
+    assert.equal(result.totals.missingQuote,1);
+    assert.equal(result.totals.duplicate,1);
+    assert.equal(result.totals.triggers,1);
+    assert.ok(!JSON.stringify(result).includes(instrument.id));
+    store.put('rules',{...rule,version:rule.version+1});
+    assert.equal(report().rules?.unobserved,1);assert.equal(report().rules?.waitingReset,0);
+  }finally{store.close();}
 });
 test('匿名统计按上海日期分桶，排除测试、预览、敏感输入，跨日及工作区独立',()=>{
   const s=new Store(),other=new Store();

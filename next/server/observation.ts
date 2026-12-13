@@ -1,5 +1,7 @@
 import type { RequestHandler } from 'express';
-import { interactions,type Observation,type HealthDay } from '../shared/observation.ts';
+import type {Rule,RuleState,Channel,Position} from '../shared/contracts.ts';
+import {getSettings} from './domain.ts';
+import { interactions,type Observation,type HealthDay,type RuleHealth } from '../shared/observation.ts';
 import { screenStatus } from './discovery/subscriptions.ts';
 import { changeLabels } from '../shared/subscriptions.ts';
 import { dayMs,mainlandTime } from '../shared/mainland-session.ts';
@@ -95,6 +97,40 @@ function summary(h:number[]) {
     return null;
   }
   return {samples,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99)};
+}
+function ruleHealth(store:Store):RuleHealth|undefined {
+  const cfg=getSettings(store);
+  if(cfg.demoMode)return;
+  const rules=store.list<Rule>('rules').filter(r=>r.enabled);
+  const email=new Set(store.list<Channel>('channels').filter(c=>c.enabled && c.kind==='email' && c.config.preview===false).map(c=>c.id));
+  const positions=new Map(store.list<Position>('positions').map(p=>[p.id,p]));
+  const heldIds=new Set([...positions.values()].map(p=>p.instrumentId));
+  const health=store.list<{id:string;status?:string;error?:string}>('marketHealth');
+  const blocked=new Set(health.filter(x=>x.status==='older_quote'||x.status==='no_trade'||x.status==='quote_error'||(!x.status&&x.error)).map(x=>x.id));
+  const result:RuleHealth={enabled:rules.length,targets:new Set(rules.map(r=>r.positionId)).size,
+    recordOnly:0,email:0,pollSeconds:cfg.pollSeconds,pollAt:store.get<{at:string}>('meta','poll')?.at,
+    heartbeatAt:store.get<{lastTickAt:string}>('meta','scheduler')?.lastTickAt,
+    outside:0,waitingReset:0,step:0,cooldown:0,completed:0,triggered:0,unobserved:0,
+    blocked:0,olderQuotes:health.filter(x=>x.status==='older_quote'&&heldIds.has(x.id)).length};
+  for(const rule of rules){
+    if(!rule.channelIds.length)result.recordOnly++;
+    if(rule.channelIds.some(id=>email.has(id)))result.email++;
+    const p=positions.get(rule.positionId),state=store.get<RuleState>('ruleStates',rule.id);
+    if(!p || blocked.has(p.instrumentId))result.blocked++;
+    const valid=p && state && state.positionVersion===p.version && state.ruleVersion===rule.version && state.lastObservedAt &&
+      state.previousValue!=null && state.previousMatched!=null;
+    switch(valid?state.evaluation?.outcome:undefined) {
+      case 'outside':result.outside++;break;
+      case 'initial_inside':
+      case 'waiting_reset':result.waitingReset++;break;
+      case 'step_pending':result.step++;break;
+      case 'cooldown':result.cooldown++;break;
+      case 'completed':result.completed++;break;
+      case 'triggered':result.triggered++;break;
+      default:result.unobserved++;
+    }
+  }
+  return result;
 }
 export function observation(store:Store,now:Date,days:number,market?:MarketBook): Observation {
   flushObservation(store,+now,true);
@@ -217,5 +253,5 @@ export function observation(store:Store,now:Date,days:number,market?:MarketBook)
   }
   return {days,through:until,first:first?String(first):null,ui:uiEnabled(store),series:[...map.values()],totals:aggregate.counters,
     latency:Object.fromEntries(Object.entries(aggregate.latency).map(([k,h])=>[k,summary(h)])),
-    screens,snapshot,refresh:market?.status(),sessions:market?.recent(days)??[]};
+    rules:ruleHealth(store),screens,snapshot,refresh:market?.status(),sessions:market?.recent(days)??[]};
 }

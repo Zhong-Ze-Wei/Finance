@@ -9,7 +9,7 @@ import express from 'express';
 import {createApplication} from '../server/app.ts';
 import {MarketBook} from '../server/discovery/book.ts';
 import {toBar} from '../server/discovery/sources.ts';
-import {createPosition,getSettings,saveSettings} from '../server/domain.ts';
+import {createPosition,getSettings,saveSettings,validateRule} from '../server/domain.ts';
 import {Store} from '../server/store.ts';
 import {watchInstrument} from '../shared/screen.ts';
 import {examples} from '../shared/screen-draft.ts';
@@ -262,8 +262,17 @@ try {
         assert.equal(store.list('positions').length,count+1);
       }
       if(width===1440||width===390){
+        // Create one recorded, untriggered evaluation only in the isolated
+        // settings fixture. The report must never disclose its label or price.
+        const target=store.list('positions')[0];
+        const rule=validateRule({positionId:target.id,name:'私有规则示例',operator:'below',threshold:'0.00071',initialTrigger:false,channelIds:[]});
+        store.put('rules',rule);
+        const observed=new Date().toISOString();
+        store.put('ruleStates',{id:rule.id,ruleVersion:rule.version,positionVersion:target.version,previousMatched:false,
+          previousValue:'1',lastObservedAt:observed,evaluation:{at:observed,outcome:'outside'}});
         await btn('设置').click();
         await page.getByRole('tab',{name:'数据与诊断'}).click();
+        await find('.observe__rule').filter({hasText:'1 条未达到条件'}).waitFor();
         await find('.observe__cards').waitFor();
         await find('.observe').getByRole('button',{name:'30 天'}).click();
         await page.waitForFunction(()=>document.querySelectorAll('.observe__plot i').length===30);
@@ -279,6 +288,7 @@ try {
         const report=page.waitForEvent('download');
         await btn('下载运行摘要').click();
         const contents=(await import('node:fs')).readFileSync(await (await report).path(),'utf8');
+        assert.ok(contents.includes('1 条未达到条件')&&!contents.includes('私有规则示例')&&!contents.includes('0.00071'));
         assert.ok(contents.includes('市场与筛选')&&contents.includes('已手动复核 1 份')&&
           !contents.includes('本地隔离验收')&&!contents.includes('隔离示例')&&!contents.includes(token));
         await exitDialog();
