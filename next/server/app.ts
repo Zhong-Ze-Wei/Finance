@@ -52,6 +52,7 @@ import { checkMemberChannel, checkMemberSettings, memberNewsOrigins } from './me
 import { packChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
 
 import { clientObservation,flushObservation,observation,observeHTTP,uiEnabled } from './observation.ts';
+import type { Subscription } from '../shared/subscriptions.ts';
 import { discoveryRoutes } from './discovery/routes.ts';
 import type { MarketBook } from './discovery/book.ts';
 
@@ -789,7 +790,7 @@ export function createApplication(options: Options) {
   });
   app.patch('/api/v1/channels/:id', (req, res) => { const old = store.get<Channel>('channels', String(req.params.id)); if (!old) throw new AppError('渠道不存在', 404); checkVersion(req.body.version, old.version); const channel = validateChannel(req.body, old); if(options.memberId)checkMemberChannel(channel); store.put('channels', channel); res.json(redactChannel(channel)); });
   app.delete('/api/v1/channels/:id', (req, res) => {
-    const id = String(req.params.id), channel = store.get<Channel>('channels', id); if (!channel) throw new AppError('渠道不存在', 404); checkVersion(req.query.version, channel.version); if (store.list<Rule>('rules').some(r => r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id)) throw new AppError('请先从规则和报告中移除此渠道', 409);
+    const id = String(req.params.id), channel = store.get<Channel>('channels', id); if (!channel) throw new AppError('渠道不存在', 404); checkVersion(req.query.version, channel.version); if (store.list<Rule>('rules').some(r => r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id) || store.list<Subscription>('screenSubscriptions').some(s=>s.enabled && s.channelIds.includes(id))) throw new AppError('请先从规则、报告和 ETF 订阅中移除此渠道', 409);
     store.remove('channels', id); res.json({ ok: true });
   });
   app.post('/api/v1/channels/:id/test', tracked(async (req, res) => {

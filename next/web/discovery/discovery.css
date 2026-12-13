@@ -149,3 +149,15 @@
  .modal--fund .market-chart__toolbar {flex-wrap:wrap;}
 }
 @media(prefers-reduced-motion:reduce) { .discover {animation:none;} .etf-card {transition:none;} .etf-card:hover {transform:none;} }
+
+.etf-sub {display:grid;gap:13px;font-size:14px;}
+.etf-sub .etf-buttons,.etf-active-screen {flex-wrap:wrap;}
+.etf-sub p {margin:0;}
+.etf-sub__summary {background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;}
+.etf-sub__summary small {display:block;margin-top:4px;line-height:1.6;}
+.etf-sub__inline {display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.etf-sub__inline input {max-width:68px;}
+.etf-sub footer {display:flex;gap:10px;justify-content:flex-end;}
+.etf-sub details {border-top:1px solid var(--border);padding-block:12px;font-size:13px;line-height:1.8;}
+.etf-sub section {display:grid;gap:8px;}
+.etf-active-screen button:disabled {opacity:.5;cursor:not-allowed;}

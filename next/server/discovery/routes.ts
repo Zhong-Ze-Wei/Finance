@@ -1,3 +1,5 @@
+import { runSubscription,saveSubscription,viewSubscription } from './subscriptions.ts';
+import type { ScreenChange } from '../../shared/subscriptions.ts';
 import { randomUUID } from 'node:crypto';
 import { Router,type Request,type Response } from 'express';
 import { categories,factors,venues } from '../../shared/discovery.ts';
@@ -95,6 +97,7 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
       store.put('screenVersions',{...prior,id:prior.id+':'+prior.version});
       store.put('screens',next);
       store.remove('screenSubscriptions',prior.id);
+      store.remove('screenState',prior.id);
     });
     res.json(next);
   });
@@ -108,10 +111,30 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
     if(String(prior.version)!==req.query.version)throw new AppError('条件版本已发生变化',409);
     store.transaction(()=>{
       for(const c of ['screens','screenSubscriptions','screenState'])store.remove(c,prior.id);
+      store.db.prepare("DELETE FROM records WHERE collection='screenChanges' AND json_extract(value,'$.screen')=?").run(prior.id);
       for(const v of store.list<SavedScreen>('screenVersions'))if(v.id.startsWith(prior.id+':'))store.remove('screenVersions',v.id);
     });
     res.json({ok:true});
   });
   api.post('/screens/:id/runs',async(req,res)=>{await preview(req,res,getScreen(store,req.params.id).spec);});
+  api.get('/screens/:id/subscription',(req,res)=>{
+    const s=getScreen(store,req.params.id);
+    res.json(viewSubscription(store,s.id));
+  });
+  api.put('/screens/:id/subscription',(req,res)=>{
+    const s=getScreen(store,req.params.id);
+    const at=now();
+    store.transaction(()=>{
+      const sub=saveSubscription(store,s,req.body,at);
+      if(sub.enabled)runSubscription(book,store,sub,at);
+    });
+    res.json(viewSubscription(store,s.id));
+  });
+  api.get('/screens/:id/changes',async(req,res)=>{
+    const s=getScreen(store,req.params.id);
+    const history=store.db.prepare("SELECT value FROM records WHERE collection='screenChanges' AND json_extract(value,'$.screen')=? ORDER BY updated_at DESC,rowid DESC LIMIT 31")
+      .all(s.id).map(r=>JSON.parse(String(r.value)) as ScreenChange);
+    await send(req,res,history);
+  });
   return api;
 }

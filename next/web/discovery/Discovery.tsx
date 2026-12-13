@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef,useCallback} from 'react';
-import {Compass,Bookmark,Layers3,History,Search,Check,ChevronRight,ChevronLeft,Scale,SlidersHorizontal,RotateCcw,X,ChartSpline,ArrowDownUp,TrendingUp,Waves,Coins,ChartNoAxesCombined,LoaderCircle} from 'lucide-react';
-import type {Dashboard,Instrument,Position,PositionView} from '../../shared/contracts.ts';
+import {Bell,Compass,Bookmark,Layers3,History,Search,Check,ChevronRight,ChevronLeft,Scale,SlidersHorizontal,RotateCcw,X,ChartSpline,ArrowDownUp,TrendingUp,Waves,Coins,ChartNoAxesCombined,LoaderCircle} from 'lucide-react';
+import type {Channel,Dashboard,Instrument,Position,PositionView} from '../../shared/contracts.ts';
 import type {MarketInfo,RefreshStatus} from '../../shared/discovery.ts';
 import {templates,type Candidate,type SavedScreen,type ScreenResult,type ScreenSpec,type Template,watchInstrument,describe} from '../../shared/screen.ts';
 import {api,json,ApiError,dateTime} from '../api.ts';
@@ -8,13 +8,14 @@ import {Modal,ErrorBox} from '../components.tsx';
 import {track} from '../usage.ts';
 import {CompareDetail,ProductCard,ProductDetail,type ProductControls} from './Product.tsx';
 import {Filters} from './Filters.tsx';
+import SubscriptionDialog from './Subscription.tsx';
 import './discovery.css';
 
-type Props={dashboard:Dashboard;onAdded:(p:Position,instrument:Instrument)=>void;onOpen:(p:PositionView)=>void;onChannels:()=>void};
+type Props={dashboard:Dashboard;onAdded:(p:Position,instrument:Instrument)=>void;onOpen:(p:PositionView)=>void;onChannels:()=>void;onChannelSaved:(c:Channel)=>void};
 type Catalog={latest:MarketInfo|null;sessions:MarketInfo[];status:RefreshStatus};
 const icons=[Layers3,ChartSpline,ArrowDownUp,Coins,TrendingUp,Waves,ChartNoAxesCombined];
 const size=12;
-export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
+export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannelSaved}:Props) {
   const [template,setTemplate]=useState(templates[0]);
   const [spec,setSpec]=useState(template.spec);
   const [page,setPage]=useState(1);
@@ -30,7 +31,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
   const [busy,setBusy]=useState('');
   const [chosen,compare]=useState<Candidate[]>([]);
   const [detail,view]=useState<Candidate>();
-  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'>();
+  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'>();
   const [reload,refresh]=useState(0);
   const [saveError,setSaveError]=useState('');
   const [versions,setVersions]=useState<SavedScreen[]>([]);
@@ -153,7 +154,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
           <div className="etf-segment"><button aria-pressed={spec.group} onClick={()=>update({...spec,group:true})}>按指数</button><button aria-pressed={!spec.group} onClick={()=>update({...spec,group:false})}>逐只看</button></div>
           <button className="button etf-mobile-filter" onClick={()=>show('filters')}><SlidersHorizontal size={16}/>筛选</button>
         </div>
-        {current && <div className="etf-active-screen"><span><Check size={15}/>已保存 · v{current.version}</span><button type="button" onClick={async()=>{
+        {current && <div className="etf-active-screen"><span><Check size={15}/>{changed?'编辑中':'已保存'} · v{current.version}</span>
+          <button className="etf-link" disabled={changed} title={changed?'请先保存修改':'查看变化或设置订阅'} onClick={()=>show('subscription')}><Bell size={15}/>变化与订阅</button><button type="button" onClick={async()=>{
           try{setVersions(await api<SavedScreen[]>('/screens/'+current.id+'/versions'));show('saved');}catch(e){say((e as Error).message);}
         }}>历史条件</button></div>}
         {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · 部分数据补齐中，暂缓变化通知 <ChevronRight size={14}/></button>}
@@ -176,6 +178,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
     </div>
     {!!chosen.length && <div className="etf-tray">{chosen.map(r=><button key={r.code} onClick={()=>toggleCompare(r)}>{r.name}<X size={13}/></button>)}
       <button className="button button--primary" disabled={chosen.length<2} onClick={()=>show('compare')}><Scale size={15}/>{chosen.length<2?'再选一只':'开始对比 · '+chosen.length}</button></div>}
+    {dialog==='subscription' && current && <SubscriptionDialog screen={current} dashboard={dashboard} onChannels={onChannels} onChannelSaved={onChannelSaved}
+      close={()=>show(undefined)} done={s=>{show(undefined);say(s);}}/>}
     {dialog==='compare' && <CompareDetail controls={controls} close={()=>show(undefined)}/>}
     {detail && result && <ProductDetail initial={detail} snapshot={result.info.id} controls={controls} run={result.runId} close={()=>view(undefined)}/>}
     {dialog==='filters' && <Modal title="筛选" onClose={()=>show(undefined)} className="modal--filter">{filters}<button className="button button--primary" onClick={()=>show(undefined)}>查看 {result?.total??''} 项结果</button></Modal>}
@@ -186,7 +190,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
     </Modal>}
     {dialog==='save' && <Modal title="保存筛选条件" variant="center" onClose={()=>show(undefined)}>
       <form className="etf-save" onSubmit={e=>{e.preventDefault();void save(false);}}><label>名称<input value={name} maxLength={48} autoFocus required onChange={e=>setName(e.target.value)}/></label>
-      <p>{describe(spec.where,spec)}</p><p className="etf-note">保存后可单独订阅变化。{changed?'覆盖现有版本将暂停旧订阅并重新建立基线。':''}</p><ErrorBox message={saveError}/>
+      <p>{describe(spec.where,spec)}</p><p className="etf-note">保存后可单独订阅变化。{changed?'覆盖现有版本会关闭旧订阅，请在保存后重新订阅。':''}</p><ErrorBox message={saveError}/>
       <div>{current&&<button type="button" disabled={!!busy||!name.trim()} className="button" onClick={()=>void save(true)}>更新原筛选</button>}
         <button className="button button--primary" disabled={!!busy||!name.trim()}>{current?'另存一份':'保存'}</button></div></form>
     </Modal>}
@@ -196,6 +200,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels}:Props) {
           if(versions.length && current){update(s.spec);setVersions([]);show(undefined);}
           else openScreen(s);
         }}><b>{s.name} · v{s.version}</b><span>{describe(s.spec.where,s.spec)}</span></button>
+          {!versions.length && <button className="etf-link" onClick={()=>{openScreen(s);show('subscription');}}><Bell size={15}/>订阅</button>}
           {!versions.length && <button className="etf-link" onClick={()=>void remove(s)}>{confirmDelete===s.id?'确认删除并停订':'删除'}</button>}</div>)}</div>
     </Modal>}
     {message && <div className="etf-toast" role="status">{message}</div>}

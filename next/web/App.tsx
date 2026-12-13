@@ -842,7 +842,7 @@ export default function App() {
     {discover && !dashboard.settings.demoMode
       ? <DeferredPanelBoundary><Suspense fallback={<Loading text="正在打开发现…"/>}><Discovery key={dashboard.viewer?.id ?? 'owner'} dashboard={dashboard}
         onAdded={savePosition} onOpen={position=>{location.hash='asset-board';setDiscover(false);openAddedAsset(position);}}
-        onChannels={()=>setSettingsOpen('channels')}/></Suspense></DeferredPanelBoundary>
+        onChannelSaved={applySavedChannel} onChannels={()=>setSettingsOpen('channels')}/></Suspense></DeferredPanelBoundary>
       : <main className={"workspace"+(selected&&!dashboard.settings.demoMode?" workspace--market":"")}>
       {monitorIssue ? <div className="monitor-notice" role="status">
         <Radio size={18} aria-hidden="true"/><div><strong>{monitorIssue.label}</strong><p>{monitorIssue.message}</p></div>

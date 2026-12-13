@@ -1,3 +1,4 @@
+import type { Subscription } from '../shared/subscriptions.ts';
 import nodemailer from 'nodemailer';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -196,6 +197,13 @@ export function createDeliveryService(options: {
         const event = store.get<EventRecord>('events', candidate.eventId);
         if (!channel || !event || !channel.enabled) {
           store.put('deliveries', { ...candidate, status: 'failed', lastError: '通知渠道不存在或已停用' }); continue;
+        }
+        if (event.kind === 'report' && typeof event.evidence.screenId === 'string') {
+          const s=store.get<Subscription>('screenSubscriptions',event.evidence.screenId);
+          if(!s?.enabled || s.screenVersion!==event.evidence.screenVersion || s.version!==event.evidence.subscriptionVersion ||
+            !s.channelIds.includes(channel.id) || s.versions[channel.id]!==channel.version) {
+            store.put('deliveries',{...candidate,status:'failed',lastError:'ETF 订阅或渠道已更改，已取消旧通知。'});continue;
+          }
         }
         if (event.kind === 'test' && Number.isInteger(event.evidence.channelVersion) && event.evidence.channelVersion !== channel.version) {
           store.put('deliveries', { ...candidate, status: 'failed', lastError: '渠道配置已更改，未发送旧配置的测试。请测试当前渠道。' }); continue;
