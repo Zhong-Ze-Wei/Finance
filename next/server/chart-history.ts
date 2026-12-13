@@ -5,7 +5,7 @@ type HistoryPage = { before: string; bars: Bar[] };
 type History = { id: string; pages: HistoryPage[] };
 export function rememberOlderDailyPage(store: Store, {id,market}: Pick<Instrument,'id'|'market'>, before: string, bars: Bar[]) {
   if (!bars.length) return;
-  const retainedPages = market==='crypto' ? 12 : 3;
+  const retainedPages = market==='crypto' ? 18 : 4;
   store.transaction(() => {
     const previous = store.get<History>('olderDailyPages', id)?.pages ?? [];
     const pages = [{ before, bars }, ...previous.filter(page => page.before !== before)].slice(0, retainedPages);
@@ -41,7 +41,7 @@ const cnInflight=new Map<string,ReturnType<typeof loadHistory>>();
 async function historicalWindow(id:string,before:string,fetchImpl?:typeof fetch) {
   const end = new Date(Date.parse(before)-86400_000).toISOString().slice(0,10);
   const from = new Date(Date.parse(end)-729*86400_000).toISOString().slice(0,10);
-  const data=JSON.parse((await readPublicData('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+id+',day,'+from+','+end+',640,','https://gu.qq.com/',{fetchImpl})).toString());
+  const data=JSON.parse((await readPublicData('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+id+',day,'+from+','+end+',640,','https://gu.qq.com/',{fetchImpl,signal:AbortSignal.timeout(6500)})).toString());
   const value=data?.data?.[id]?.day;
   if(data?.code!==0 || !Array.isArray(value)) throw new Error('历史页未返回');
   const bars:Bar[]=[];
@@ -57,15 +57,20 @@ export async function mainlandPage(book:MarketBook,instrument:Instrument,before:
   const id=instrument.priceId;
   const current=book.packet(id);
   const cutoff=closedCutoff(now);
-  const select=(rows:NonNullable<typeof current.history>['value']['rows'])=>rows.filter(r=>r.day<before.slice(0,10) && r.day<=cutoff).map(toBar);
+  const established=current.profile?.value.established??'1990-01-01';
+  if(before.slice(0,10)<=established)return {bars:[],exhausted:true};
+  const select=(rows:NonNullable<typeof current.history>['value']['rows'])=>rows.filter(r=>r.day<before.slice(0,10) && r.day<=cutoff && r.day>=established).map(toBar);
   const stored=current.history;
   if(stored) {
     const bars=select(stored.value.rows);
     if(bars.length || stored.value.source==='eastmoney') return {bars,exhausted:stored.value.source==='eastmoney'};
   }
+  const cache=book.archive(id);
+  const old=cache.bars.filter(b=>b.time<before && b.time>=established);
+  if(old.length||cache.complete)return {bars:old,exhausted:cache.complete};
   const key=id+':'+cutoff;
   try {
-    const pending=cnInflight.get(key) ?? loadHistory(id,{fetchImpl,now});
+    const pending=cnInflight.get(key) ?? loadHistory(id,{fetchImpl,now,signal:AbortSignal.timeout(3500)});
     cnInflight.set(key,pending);
     const fresh=await pending;
     if(!stored || (fresh.rows.at(-1)!.day>=stored.value.rows.at(-1)!.day && fresh.rows[0].day<stored.value.rows[0].day)) {
@@ -73,14 +78,19 @@ export async function mainlandPage(book:MarketBook,instrument:Instrument,before:
       // and adjusted-price series from an individual workspace request.
       if(!stored && instrument.type!=='etf') book.save({...current,history:{received:now.toISOString(),value:fresh}});
     }
-    return {bars:select(fresh.rows),exhausted:true};
+    const bars=select(fresh.rows);
+    if(stored || instrument.type==='etf')book.saveArchive(id,bars,true);
+    return {bars,exhausted:true};
   } catch {
     try {
-      const bars=await historicalWindow(id,before,fetchImpl);
-      return {bars,exhausted:!bars.length || (current.profile?.value.established ?? '')>=bars[0].sessionDate!};
+      const bars=(await historicalWindow(id,before,fetchImpl)).filter(b=>b.time>=established);
+      const exhausted=!bars.length || established>=bars[0].sessionDate!;
+      book.saveArchive(id,bars,exhausted);
+      return {bars,exhausted};
     }catch{
       const retry=(await fetchBars(instrument,{fetchImpl,now:()=>now,backtestHistory:true})).filter(b=>b.time<before);
       if(!retry.length) throw Object.assign(new Error('暂时没有更早的历史页，已保留当前视窗。'),{status:503,code:'HISTORY_BUSY'});
+      book.saveArchive(id,retry,false);
       return {bars:retry,exhausted:false};
     }
   } finally { cnInflight.delete(key); }

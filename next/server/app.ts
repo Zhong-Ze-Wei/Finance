@@ -53,6 +53,8 @@ import { packChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
 
 import { clientObservation,flushObservation,observation,observeHTTP,uiEnabled } from './observation.ts';
 import type { Subscription } from '../shared/subscriptions.ts';
+import { watchInstrument } from '../shared/screen.ts';
+import { askInterval,intervalStudy } from './research-interval.ts';
 import { discoveryRoutes } from './discovery/routes.ts';
 import type { MarketBook } from './discovery/book.ts';
 
@@ -255,6 +257,26 @@ export function createApplication(options: Options) {
     res.json({ok:true});
   });
   if(market)app.use('/api/v1',discoveryRoutes({book:market,store,now,send:sendWorkspaceJson}));
+  for(const route of ['/positions/:id','/market/instruments/:code']) {
+    const identify=(req:Request)=>route.startsWith('/positions')?{position:String(req.params.id)}:{code:String(req.params.code)};
+    app.get('/api/v1'+route+'/interval',tracked(async(req,res)=>{
+      await sendWorkspaceJson(req,res,intervalStudy(store,market,identify(req),req.query,now()));
+    }));
+    app.post('/api/v1'+route+'/interval/ask',tracked(async(req,res)=>{
+      res.json(await askInterval(store,market,identify(req),req.body,now(),ai));
+    }));
+  }
+  app.get('/api/v1/market/instruments/:code/bars/older',tracked(async(req,res)=>{
+    const row=market?.snapshot()?.rows.find(r=>r.code===req.params.code);
+    if(!market || !row || getSettings(store).demoMode)throw new AppError('标的不在该目录',404);
+    const before=req.query.before;
+    if(typeof before!=='string' || !/^\d{4}-\d\d-\d\dT07:00:00\.000Z$/.test(before) ||
+      !Number.isFinite(Date.parse(before)) || before<'1990' || before>now().toISOString() || new Date(before).toISOString()!==before)
+      throw new AppError('日线游标无效');
+    const instrument=watchInstrument(row);
+    const page=await mainlandPage(market,instrument,before,now(),options.fetchImpl);
+    await sendWorkspaceJson(req,res,page);
+  }));
   app.get('/api/v1/market/status', (_req,res)=>{
     res.json({snapshot:market?.info() ?? null,refresh:market?.status() ?? null,
       sessions:market?.recent(24) ?? [],...(!options.memberId && {runs:market?.runSummary() ?? []})});

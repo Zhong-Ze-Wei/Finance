@@ -512,3 +512,9 @@ html:has(.workspace--market):has(.modal--chart-targets, .modal--market-options, 
  .app-header:has(.app-views) .app-header__actions .button {min-width:36px; padding-inline:6px}
 }
 @media(max-width:370px) { .app-views svg {display:none;} .app-header:has(.app-views) .app-header__actions {gap:0;} }
+
+.market-chart__study[aria-pressed=true] {background:var(--accent-soft);color:var(--accent);}
+.market-chart__svg[data-selecting] {cursor:crosshair;touch-action:pan-y;}
+.market-chart__hint {margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);}
+.market-chart__hint button {color:var(--accent);font-weight:600;padding:6px;}
+.market-chart__readout-actions .market-chart__study {white-space:nowrap; font-size:12px; min-height:29px;padding:4px 8px;}

@@ -1,4 +1,4 @@
-import { useEffect,useState,useId,type ReactNode } from 'react';
+import { useEffect,useState,useId,useMemo,type ReactNode } from 'react';
 import { ArrowUpRight,Check,Plus,Scale,ChevronRight,BookOpen } from 'lucide-react';
 import { type Candidate,type ScreenSpec,type MatchGroup,type Explanation,labelOf,valueOf } from '../../shared/screen.ts';
 import { categories,factors,venues,formatFactor,type Factor,type MarketInfo } from '../../shared/discovery.ts';
@@ -83,14 +83,17 @@ export function ProductDetail({initial,controls,snapshot,run,close}:{initial:Row
       .then(r=>{if(!c.signal.aborted)setChart(r);}).catch(e=>{if(!c.signal.aborted)error(e.message);});
     return ()=>c.abort();
   },[row.code,basis]);
-  const series=chart?unpackChartCandles(chart.candles):[];
+  const series=useMemo(()=>chart?unpackChartCandles(chart.candles):[],[chart]);
   return <Modal title={row.benchmark||row.name} subtitle={row.code+' · '+row.name} variant="center" wide className="modal--fund" onClose={close}>
     <div className="fund-top"><div><b>{row.values.price?.toFixed(3)??'—'}</b> 元　<small>{detail?.info.day} 收盘</small></div>
       <div className="etf-segment">{(['adjusted','raw'] as const).map(k=><button key={k} aria-pressed={basis===k} onClick={()=>choose(k)}>{k==='raw'?'原价':'可比价格'}</button>)}</div>
       <Compare row={row} controls={controls}/><Watch row={row} controls={controls}/></div>
     {fail?<p className="notice" role="alert">{fail}</p>:!chart?<Loading text="读取历史行情…"/>:<>
-      <PriceChart key={row.code+basis} bars={series} compact showAllInitially initialMode="line" label=""/>
-      <small className="etf-note">研究图使用最新历史 · {series[0]?.sessionDate} 至 {series.at(-1)?.sessionDate} · {basis==='raw'?'未复权成交价':chart.source==='sohu'?'除权参考衔接':'前复权'} · {series.length.toLocaleString()} 个收盘</small>
+      <PriceChart key={row.code+basis} bars={series} compact showAllInitially initialMode="line" label=""
+        study={{path:'/market/instruments/'+row.code,basis}}
+        loadOlder={basis==='raw'&&chart.source!=='eastmoney'?(before,signal)=>api('/market/instruments/'+row.code+'/bars/older?before='+encodeURIComponent(before),{signal}):undefined}/>
+      <small className="etf-note">{basis==='raw'?'原价基础数据':'研究图使用最新历史'} · {series[0]?.sessionDate} 至 {series.at(-1)?.sessionDate} · {basis==='raw'?'未复权成交价':chart.source==='sohu'?'除权参考衔接':'前复权'} · {series.length.toLocaleString()} 个收盘</small>
+      {basis==='adjusted'&&chart.source!=='eastmoney'&&<button className="etf-link" onClick={()=>choose('raw')}>切到原价，尝试加载更早日线 <ChevronRight size={14}/></button>}
     </>}
     {explain?.checks.length ? <div className="fund-reasons"><h3>{explain.included?'入选依据':'条件核对'}</h3>
       {explain.checks.map((v,i)=><span key={i} data-state={String(v.result)}>{v.result===true?'✓ ':v.result===false?'× ':'? '}{v.label}　<b>{v.value==null?'缺数据':+v.value.toFixed(3)}</b></span>)}</div>:null}

@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightToLine, BellPlus, ChartCandlestick, ChartNoAxesCombined, Check, History, LoaderCircle, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import type { Span,IntervalTarget } from '../shared/interval.ts';
+import { ScanLine,ArrowRightToLine, BellPlus, ChartCandlestick, ChartNoAxesCombined, Check, History, LoaderCircle, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import type { Bar } from '../shared/contracts.ts';
 import { colorClass, formatPrice, signed } from './api.ts';
 import { workspacePreference } from './workspace-session.ts';
@@ -8,9 +9,10 @@ import { barDate, chartBars, chartCloseChange, chartCoverageNote, chartRangeWind
 import { targetPlacement } from './price-target.ts';
 import { track } from './usage.ts';
 import { TimeNavigator } from './TimeNavigator.tsx';
-import { rollBars,resolvePeriod,type Resolution } from './chart-data.ts';
+import { periodKey,rollBars,resolvePeriod,type Resolution } from './chart-data.ts';
 import { Modal } from './Modal.tsx';
 
+const IntervalDesk=lazy(()=>import('./IntervalDesk.tsx'));
 const dailyRanges = [[30, '1个月'], [90, '3个月'], [180, '6个月'], [365, '1年'], [1096, '3年'], [1826, '5年'], [3652, '10年'], [0, '全部']] as const;
 const intradayRanges = [[1, '1天'], [7, '1周'], [0, '全部']] as const;
 
@@ -18,7 +20,7 @@ type EarlierBars = { bars: Bar[]; exhausted: boolean };
 type ChartWindow = { endTime: string } & ({count:number} | {days:number});
 export type ChartView = { range: number; viewport: ChartWindow | null; activeTime: string | null; pinned: boolean; resolution?:Resolution; earlier: EarlierBars };
 type Pan = {
-  pointerId: number; startX: number; touchStartY?: number; startEnd: number; firstEnd: number;
+  selectFrom?:number; secondTap?:boolean; pointerId: number; startX: number; touchStartY?: number; startEnd: number; firstEnd: number;
   barsPerPixel: number; bars: Bar[]; direction?: 'horizontal' | 'vertical'; canPan: boolean;
 };
 
@@ -59,7 +61,7 @@ function availableHeight(workspace: boolean, compact: boolean, page?: WorkspaceP
   return Math.round(workspace && height <= 760 ? Math.max(204, height * .36) : Math.min(480, Math.max(300, height * .40)));
 }
 
-export default function PriceChart({ bars, intraday=false, closeOnly=false, rememberView=false, showAllInitially=false, triggerTimes, focusRequest, loadOlder, target, onAlertFromClose, showLatestAlert=true, toolbarLeading, toolbarAction, captionAction, initialView, onViewChange, label = '日线 · 未复权', partial=false, compact=false, workspacePage, initialMode='line', rangeControls=true, contextBoundary, showRangeChange=true }: { bars: Bar[]; intraday?:boolean; closeOnly?:boolean; rememberView?:boolean; showAllInitially?:boolean; triggerTimes?: ReadonlySet<string>; focusRequest?: { time: string }; loadOlder?: (before: string, signal: AbortSignal) => Promise<EarlierBars>; target?: { value: number; label: string; status?: string; paused: boolean }; onAlertFromClose?: (close: string, session: string, trigger: HTMLButtonElement) => void; showLatestAlert?:boolean; toolbarLeading?:ReactNode; toolbarAction?:ReactNode; captionAction?:ReactNode; initialView?: ChartView; onViewChange?: (view: ChartView) => void; label?: string; partial?: boolean; compact?: boolean; workspacePage?: WorkspacePage; initialMode?:'line'|'candle'; rangeControls?:boolean; contextBoundary?: {nextClose:string;description:string}; showRangeChange?:boolean }) {
+export default function PriceChart({ study,bars, intraday=false, closeOnly=false, rememberView=false, showAllInitially=false, triggerTimes, focusRequest, loadOlder, target, onAlertFromClose, showLatestAlert=true, toolbarLeading, toolbarAction, captionAction, initialView, onViewChange, label = '日线 · 未复权', partial=false, compact=false, workspacePage, initialMode='line', rangeControls=true, contextBoundary, showRangeChange=true }: { study?:IntervalTarget; bars: Bar[]; intraday?:boolean; closeOnly?:boolean; rememberView?:boolean; showAllInitially?:boolean; triggerTimes?: ReadonlySet<string>; focusRequest?: { time: string }; loadOlder?: (before: string, signal: AbortSignal) => Promise<EarlierBars>; target?: { value: number; label: string; status?: string; paused: boolean }; onAlertFromClose?: (close: string, session: string, trigger: HTMLButtonElement) => void; showLatestAlert?:boolean; toolbarLeading?:ReactNode; toolbarAction?:ReactNode; captionAction?:ReactNode; initialView?: ChartView; onViewChange?: (view: ChartView) => void; label?: string; partial?: boolean; compact?: boolean; workspacePage?: WorkspacePage; initialMode?:'line'|'candle'; rangeControls?:boolean; contextBoundary?: {nextClose:string;description:string}; showRangeChange?:boolean }) {
   const ranges = intraday ? intradayRanges : dailyRanges;
   const rangeKey = intraday ? 'finance-chart-intraday-range' : 'finance-chart-daily-range';
   const [range, setRange] = useState<number>(() => {
@@ -71,6 +73,11 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
   const [hoverTime,setHoverTime] = useState<string|null>(null);
   const [viewport, setViewport] = useState<ChartWindow | null>(initialView?.viewport ?? null);
   const drag = useRef<Pan | null>(null);
+  const [selecting,chooseSpan]=useState(false);
+  const [selection,mark]=useState<[number,number]>();
+  const [span,studySpan]=useState<Span>();
+  const canSelect=!!study&&!partial&&!intraday;
+  const resetSpan=()=>{mark(undefined);chooseSpan(false);};
   const moveFrame = useRef(0);
   const pendingMove = useRef<(() => void) | null>(null);
   const [activeTime, setActiveTime] = useState(initialView?.activeTime ?? null);
@@ -279,6 +286,18 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     moveFrame.current = 0;
     pendingMove.current = null;
   }
+  useEffect(resetSpan,[valid[0]?.time,valid.at(-1)?.time,period,study?.path]);
+  function safeIndex(clientX:number,element:SVGSVGElement) {
+    const frame=element.getBoundingClientRect();
+    return Math.min(valid.length-1,Math.max(0,Math.floor(((clientX-frame.left)*width/frame.width-8)/step)));
+  }
+  function openSpan(a:number,b:number) {
+    const start=valid[Math.min(a,b)],end=valid[Math.max(a,b)];
+    if(!canSelect || !start || !end)return;
+    const first=period==='day'?start:daily.find(bar=>periodKey(bar,period)===periodKey(start,period))??start;
+    resetSpan();setHoverTime(null);
+    studySpan({from:barDate(first),to:barDate(end)});track('chartSpan');
+  }
   function beginPointer(event:PointerEvent<SVGSVGElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
     const frame = event.currentTarget.getBoundingClientRect();
@@ -291,6 +310,12 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
       firstEnd: valid.length - 1,
       barsPerPixel: width / frame.width / step, bars: available, canPan,
     };
+    if(canSelect && (selecting||event.shiftKey)){
+      const i=pointerIndex(event.clientX,frame);
+      const anchor=selection?.[0]??i;
+      drag.current.selectFrom=anchor;drag.current.secondTap=!!selection;
+      mark([anchor,i]);chooseSpan(true);setHoverTime(null);
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function updatePan(pan: Pan, clientX: number) {
@@ -313,6 +338,10 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     pendingMove.current = () => {
       const pan = drag.current;
       if (pan?.pointerId === pointerId) {
+        if(pan.selectFrom!==undefined) {
+          if(pan.direction!=='vertical')mark([pan.selectFrom,safeIndex(clientX,currentTarget)]);
+          return;
+        }
         updatePan(pan, clientX);
         if (pan.direction) return;
       }
@@ -331,6 +360,12 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     drag.current = null;
     cancelMove();
     trackPanDirection(pan, event.clientX, event.clientY);
+    if(pan.selectFrom!==undefined){
+      if(pan.direction==='vertical'){resetSpan();return;}
+      const index=safeIndex(event.clientX,event.currentTarget);
+      if(pan.secondTap||pan.direction==='horizontal'||index!==pan.selectFrom)openSpan(pan.selectFrom,index);
+      return;
+    }
     const atStart = updatePan(pan, event.clientX);
     if (pan.direction) {
       if (atStart && pan.bars[0].time === available[0]?.time) void expandHistory();
@@ -341,11 +376,25 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
   }
   function cancelPointer(event: PointerEvent<SVGSVGElement>) {
     if (drag.current?.pointerId !== event.pointerId) return;
+    if(drag.current.selectFrom!==undefined)resetSpan();
     drag.current = null;
     cancelMove();
     setHoverTime(null);
   }
   function handleChartKey(event: KeyboardEvent<SVGSVGElement>) {
+    if(canSelect && active && (selecting || event.shiftKey)) {
+      if(event.key==='Escape' && selecting){event.preventDefault();event.stopPropagation();resetSpan();return;}
+      if(event.key==='Enter' && selecting){
+        event.preventDefault();openSpan(...(selection??[0,valid.length-1] as [number,number]));return;
+      }
+      if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+        event.preventDefault();setHoverTime(null);
+        const from=selection?.[0]??activeIndex;
+        const cursor=selection?.[1]??activeIndex;
+        const i=event.key==='Home'?0:event.key==='End'?valid.length-1:Math.min(valid.length-1,Math.max(0,cursor+(event.key==='ArrowLeft'?-1:1)));
+        mark([from,i]);chooseSpan(true);return;
+      }
+    }
     if (!active || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     cancelMove();
@@ -395,9 +444,13 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
   return <div className="market-chart" ref={container}>
     {toolbarAction ? <div className="market-chart__controls">{toolbar}{toolbarAction}</div> : toolbar}
     {!active?<div className="market-chart__empty">当前周期暂无有效行情</div>:<>
-      <div className="market-chart__readout" data-chart-actions={Boolean(onAlertFromClose || loadOlder || historical) || undefined}>
+      <div className="market-chart__readout" data-chart-actions={Boolean(canSelect || onAlertFromClose || loadOlder || historical) || undefined}>
         <div className="market-chart__values" data-mode={mode} aria-live={hoverTime?'off':'polite'}><time dateTime={intraday ? active.time : barDate(active)}><span className="market-chart__date-label">{period!=='day'?periodName+'线':mode==='candle' ? 'K 线' : '收盘'}</span>{barDate(active,intraday)}</time>{mode==='candle'&&<><span>开 <b>{formatPrice(active.open)}</b></span><span>高 <b>{formatPrice(active.high)}</b></span><span>低 <b>{formatPrice(active.low)}</b></span></>}<span className="market-chart__value-close">收 <b>{formatPrice(active.close)}</b></span>{triggerTimes?.has(active.time) && <span className="market-chart__trigger-label">规则触发</span>}</div>
-        {(onAlertFromClose || loadOlder || historical) && <div className="market-chart__readout-actions">
+        {(canSelect || onAlertFromClose || loadOlder || historical) && <div className="market-chart__readout-actions">
+          {canSelect && <button className="button button--ghost market-chart__study" type="button" aria-pressed={selecting}
+            title="拖动选区或按住 Shift 框选。方向键调整，回车复盘。" onClick={()=>{
+              mark(undefined);chooseSpan(!selecting);chartElement.current?.focus({preventScroll:true});
+            }}><ScanLine size={16}/>{selecting?'取消框选':'区间复盘'}</button>}
           {loadOlder && <button type="button" className="button button--ghost market-chart__navigation" aria-disabled={loadingOlder || earlier.exhausted}
             data-history-end={earlier.exhausted || undefined} aria-label={historyAction} title={historyAction} onClick={()=>void expandHistory()}>
             <HistoryIcon size={15} className={loadingOlder?'spin':undefined} aria-hidden="true"/>
@@ -411,10 +464,17 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
         {loadOlder && <span className="sr-only" role="status">{loadingOlder?'正在加载更早日线':earlier.exhausted?'已达当前数据范围':earlier.bars.length?'最早日线 '+barDate(available[0]):''}</span>}
         {olderError && <p className="market-chart__history-error" role="alert">{olderError}</p>}
       </div>
-      <svg ref={chartElement} className="market-chart__svg" data-pan={canPan || undefined} style={{height}} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}。${canPan ? '拖动浏览历史。' : rangeControls && range === 0 ? '选择较短区间后可拖动。' : ''}使用左右方向键查看${mode==='line'?'收盘价':'每根K线的开高低收'}。${onAlertFromClose ? '点击或用键盘选定收盘价，随后可创建提醒。' : ''}${triggerTimes?.size ? '图上标出了历史触发点。' : ''}${contextX!==null ? contextBoundary?.description : ''}${targetDescription}`} tabIndex={0} onPointerLeave={()=>{cancelMove();setHoverTime(null);}} onPointerDown={beginPointer} onPointerMove={movePointer} onPointerUp={finishPointer}
+      {canSelect && selecting && <div className="market-chart__hint" role="status">
+        <span>{selection && valid[selection[0]] && valid[selection[1]] ?barDate(valid[Math.min(...selection)])+' — '+barDate(valid[Math.max(...selection)]):'拖动或点两次选区间'}</span>
+        <button type="button" onClick={()=>openSpan(...(selection??[0,valid.length-1] as [number,number]))}>{selection?'查看事件':'复盘可见区间'}</button>
+      </div>}
+      <svg data-selecting={selecting||undefined} ref={chartElement} className="market-chart__svg" data-pan={canPan || undefined} style={{height}} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${label}。${canPan ? '拖动浏览历史。' : rangeControls && range === 0 ? '选择较短区间后可拖动。' : ''}使用左右方向键查看${mode==='line'?'收盘价':'每根K线的开高低收'}。${onAlertFromClose ? '点击或用键盘选定收盘价，随后可创建提醒。' : ''}${triggerTimes?.size ? '图上标出了历史触发点。' : ''}${contextX!==null ? contextBoundary?.description : ''}${targetDescription}`} tabIndex={0} onPointerLeave={()=>{cancelMove();setHoverTime(null);}} onPointerDown={beginPointer} onPointerMove={movePointer} onPointerUp={finishPointer}
         onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onKeyDown={handleChartKey}>
         <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--accent)" stopOpacity=".22"/><stop offset="100%" stopColor="var(--accent)" stopOpacity="0"/></linearGradient></defs>
         {grid}
+        {canSelect && selection && <rect aria-hidden x={x(Math.min(...selection))-step/2} y={12}
+          width={Math.max(1,Math.abs(selection[1]-selection[0])+1)*step} height={Math.max(1,bottom-12)}
+          fill="var(--accent)" fillOpacity=".14" stroke="var(--accent)" strokeDasharray="4 3"/>}
         {contextX!==null && <line className="market-chart__publication-line" aria-hidden="true" x1={contextX} x2={contextX} y1="16" y2={bottom}/>}
         {mode==='line'&&<g><path d={`${path} L ${x(valid.length-1)} ${bottom} L ${x(0)} ${bottom} Z`} fill={`url(#${gradient})`}/><path d={path} fill="none" stroke="var(--accent)" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round"/></g>}
         {marker && target && <g className={`chart-target ${target.paused ? 'chart-target--paused' : ''}`} aria-hidden="true">
@@ -448,6 +508,9 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
       </div>
       {coverage && <p className="market-chart__coverage">{coverage}</p>}
     </>}
+    {span && study && createPortal(<Suspense fallback={<Modal title="读取区间…" onClose={()=>studySpan(undefined)}><span role="status">正在整理行情和事件…</span></Modal>}>
+      <IntervalDesk key={study.path} target={study} initial={span} earliest={barDate(daily[0])} latest={barDate(daily.at(-1)!)} close={()=>studySpan(undefined)}/>
+    </Suspense>,document.body)}
     {optionsOpen && createPortal(
       <Modal title="图表选项" variant="center" className="modal--market-options" onClose={closeOptions} restoreFocus={false}>
         {!closeOnly && <section><h3>形态</h3>{modeButtons}</section>}

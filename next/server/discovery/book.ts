@@ -1,3 +1,4 @@
+import type { Bar } from '../../shared/contracts.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { chmodSync,mkdirSync } from 'node:fs';
@@ -24,6 +25,7 @@ export class MarketBook {
     'CREATE TABLE IF NOT EXISTS packets(id TEXT PRIMARY KEY, raw TEXT NOT NULL, adj TEXT NOT NULL, profile TEXT NOT NULL, actions TEXT NOT NULL, data BLOB NOT NULL);'+
     'CREATE TABLE IF NOT EXISTS directory(day TEXT PRIMARY KEY, data BLOB NOT NULL);'+
     'CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY, day TEXT NOT NULL, revision INTEGER NOT NULL, published TEXT NOT NULL, info TEXT NOT NULL, data BLOB NOT NULL, UNIQUE(day,revision));'+
+    'CREATE TABLE IF NOT EXISTS archive(id TEXT PRIMARY KEY, data BLOB NOT NULL, complete INTEGER NOT NULL);'+
     'CREATE INDEX IF NOT EXISTS snap_order ON snapshots(day DESC,revision DESC);'+
     'CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, started TEXT NOT NULL, finished TEXT, state TEXT, summary TEXT);');
     if(file!==':memory:') chmodSync(file,0o600);
@@ -36,6 +38,16 @@ export class MarketBook {
   }
   set(key:string,value:unknown) {
     this.db.prepare('INSERT INTO state VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(key,JSON.stringify(value));
+  }
+  archive(id:string) {
+    const row=this.db.prepare('SELECT data,complete FROM archive WHERE id=?').get(id);
+    return {complete:!!row?.complete,bars:row?unpack<Bar[]>(row.data):[]};
+  }
+  saveArchive(id:string,bars:Bar[],complete:boolean) {
+    if(!bars.length)return;
+    const prior=this.archive(id);
+    const combined=[...new Map([...prior.bars,...bars].map(b=>[b.time,b])).values()].sort((a,b)=>a.time.localeCompare(b.time));
+    this.db.prepare('INSERT OR REPLACE INTO archive VALUES (?,?,?)').run(id,pack(combined),Number(prior.complete||complete));
   }
   status(value?:RefreshStatus) {
     if (value) this.set('status',value);

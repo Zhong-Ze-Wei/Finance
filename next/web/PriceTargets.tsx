@@ -29,7 +29,7 @@ export default function PriceTargets({ rules, states, budget, quote, market, cur
   onRearm: (rule:Rule,onError:(message:string)=>void) => Promise<boolean>;
   onEnable: (rule:Rule,onError:(message:string)=>void) => Promise<boolean>;
   picker: {host:RefObject<HTMLDivElement|null>; open:boolean; suspended:boolean; onOpen:()=>void; onClose:()=>void};
-} & Pick<React.ComponentProps<typeof PriceChart>, 'onAlertFromClose' | 'loadOlder' | 'bars' | 'intraday' | 'toolbarLeading' | 'captionAction' | 'label' | 'initialView' | 'onViewChange' | 'partial' | 'workspacePage'>) {
+} & Pick<React.ComponentProps<typeof PriceChart>, 'study' | 'onAlertFromClose' | 'loadOlder' | 'bars' | 'intraday' | 'toolbarLeading' | 'captionAction' | 'label' | 'initialView' | 'onViewChange' | 'partial' | 'workspacePage'>) {
   const statusControl = useRef<HTMLDivElement>(null);
   const pendingResume = useRef<{id:string; kind:'completed'|'paused'; trigger:HTMLButtonElement}|null>(null);
   const [actionError,setActionError] = useState<{id:string;message:string}|null>(null);
