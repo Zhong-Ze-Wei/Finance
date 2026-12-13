@@ -1,16 +1,37 @@
 import type { Bar, Instrument } from '../shared/contracts.ts';
 import type { Store } from './store.ts';
 
-type HistoryPage = { before: string; bars: Bar[] };
+type HistoryPage = { before: string; bars: Bar[]; received?:number; pair?:string };
 type History = { id: string; pages: HistoryPage[] };
-export function rememberOlderDailyPage(store: Store, {id,market}: Pick<Instrument,'id'|'market'>, before: string, bars: Bar[]) {
+export function rememberOlderDailyPage(store: Store, {id,market,priceId}: Pick<Instrument,'id'|'market'> & Partial<Pick<Instrument,'priceId'>>, before: string, bars: Bar[], at=Date.now()) {
   if (!bars.length) return;
   const retainedPages = market==='crypto' ? 18 : 4;
   store.transaction(() => {
     const previous = store.get<History>('olderDailyPages', id)?.pages ?? [];
-    const pages = [{ before, bars }, ...previous.filter(page => page.before !== before)].slice(0, retainedPages);
+    const page={before,bars,...(market==='crypto' && priceId && {received:at,pair:priceId})};
+    const pages = [page, ...previous.filter(p => p.before !== before && (!p.pair || p.pair===priceId))].slice(0, retainedPages);
     store.put('olderDailyPages', { id, pages });
   });
+}
+
+// Reuse only recently fetched, adjacent closed UTC days from this workspace.
+// A one-day shift of the front page should not redownload an entire decade.
+export function cachedCryptoBars(store:Store,{id,priceId}:Pick<Instrument,'id'|'priceId'>,before:string,at:number) {
+  const pages=store.get<History>('olderDailyPages',id)?.pages??[];
+  const day=86_400_000;
+  const seen=new Map<string,Bar>();
+  for(const page of pages) {
+    if(!page.received || page.pair!==priceId || page.received>at || at-page.received>3*day)continue;
+    for(const candle of page.bars)if(candle.time<before&&!seen.has(candle.time))seen.set(candle.time,candle);
+  }
+  const bars:Bar[]=[];
+  const cursor=Date.parse(before);
+  for(let i=1;i<=seen.size;i++) {
+    const next=seen.get(new Date(cursor-i*day).toISOString());
+    if(!next)break;
+    bars.push(next);
+  }
+  return bars.reverse();
 }
 
 export function dailyPageForAnchor(store: Store, id: string, anchor: string, recent: Bar[]): Bar[] {

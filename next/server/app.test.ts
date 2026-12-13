@@ -612,6 +612,7 @@ test('older chart history validates cursors and supplies the exact daily candle 
       assert.equal(request.hostname, 'www.okx.com');
       assert.equal(request.searchParams.get('instId'), 'BTC-USDT');
       assert.equal(request.searchParams.get('after'), String(Date.parse('2026-10-01T00:00:00Z')));
+      assert.equal(request.searchParams.get('limit'),'300');
       return Response.json({ code: '0', data: [[String(Date.parse('2026-09-30T00:00:00Z')), '3', '4', '2', '3', '1', '1', '1', '1']] });
     },
   });
@@ -643,6 +644,9 @@ test('older chart history validates cursors and supplies the exact daily candle 
       open: '3', high: '4', low: '2', close: '3', volume: '1',
     }], exhausted: false });
     assert.equal(upstreamCalls, 1);
+    const repeat=await read('btc',cursor);
+    assert.equal((await repeat.json()).bars.length,1);
+    assert.equal(upstreamCalls,1);
     const extendedEtf = await read('cn-etf', '2026-10-02T07:00:00.000Z');
     assert.equal(extendedEtf.status, 200);
     const etfHistory = await extendedEtf.json();

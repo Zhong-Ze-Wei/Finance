@@ -21,7 +21,7 @@ import { createNewsService } from './news.ts';
 import { newsArchivePage } from './news-archive.ts';
 import { assetNewsArticle, assetNewsBrief, assetNewsPriceContext } from './news-brief.ts';
 import { answerAssetResearch } from './asset-research.ts';
-import { dailyBarsAroundTime, dailyPageForAnchor, rememberOlderDailyPage, mainlandPage } from './chart-history.ts';
+import { dailyBarsAroundTime, dailyPageForAnchor, rememberOlderDailyPage, mainlandPage, cachedCryptoBars } from './chart-history.ts';
 import { triggerPriceContext } from './trigger-price-context.ts';
 import { MAX_RESEARCH_ARTICLES } from '../shared/research.ts';
 import { addNewsTopic, newsTopics, removeNewsTopic } from './news-topics.ts';
@@ -627,10 +627,19 @@ export function createApplication(options: Options) {
       return;
     }
     const providerOptions = { fetchImpl: options.fetchImpl, now };
+    if(instrument.market==='crypto'){
+      const cached=cachedCryptoBars(store,instrument,before,+now());
+      if(cached.length){
+        await sendWorkspaceJson(req,res,{bars:cached,exhausted:false});
+        return;
+      }
+    }
     const bars = instrument.market === 'crypto'
-      ? await fetchOlderCryptoDaily(instrument, { time: before }, providerOptions)
+      ? await fetchOlderCryptoDaily(instrument, { time: before }, {...providerOptions,pageSize:300})
       : (await fetchBars(instrument, { ...providerOptions, backtestHistory: true })).filter(bar => bar.time < before);
-    rememberOlderDailyPage(store,instrument,before,bars);
+    if(store.get<Position>('positions',position!.id)?.instrumentId!==instrument.id ||
+      store.get<Instrument>('instruments',instrument.id)?.priceId!==instrument.priceId)throw new AppError('关注已更改',409);
+    rememberOlderDailyPage(store,instrument,before,bars,+now());
     await sendWorkspaceJson(req,res,{ bars, exhausted: instrument.market === 'cn' || bars.length === 0 });
   }));
   async function dailyHistory(instrument: Instrument, extended: boolean) {

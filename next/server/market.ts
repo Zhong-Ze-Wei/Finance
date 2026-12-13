@@ -272,13 +272,14 @@ export async function fetchBars(input: Instrument, options: FetchOptions & {inte
 }
 
 /** Fetch older closed UTC daily candles for an explicit chart request. */
-export async function fetchOlderCryptoDaily(input: Instrument, before: Pick<Bar, 'time'>, options: FetchOptions = {}): Promise<Bar[]> {
+export async function fetchOlderCryptoDaily(input: Instrument, before: Pick<Bar, 'time'>, options: FetchOptions & {pageSize?:100|300} = {}): Promise<Bar[]> {
   const instrument = validateInstrument(input);
   const cursor = Date.parse(before.time) - 86_400_000;
   if (instrument.market !== 'crypto' || !Number.isFinite(cursor)) {
     throw new MarketError('MARKET_INTERVAL', '只能加载数字资产的早期日线', 400);
   }
-  const params = new URLSearchParams({ instId: instrument.priceId, bar: '1Dutc', limit: '100', after: String(cursor) });
+  const limit=options.pageSize===300?300:100;
+  const params = new URLSearchParams({ instId: instrument.priceId, bar: '1Dutc', limit: String(limit), after: String(cursor) });
   const data = json(await request(`https://www.okx.com/api/v5/market/history-candles?${params}`, options));
   if (data.code !== '0' || !Array.isArray(data.data)) throw new MarketError('MARKET_DATA', 'OKX 历史日线格式无效');
   const bars = new Map<string, Bar>();
@@ -292,7 +293,8 @@ export async function fetchOlderCryptoDaily(input: Instrument, before: Pick<Bar,
     });
     if (bar) bars.set(bar.time, bar);
   }
-  return [...bars.values()].sort((a, b) => a.time.localeCompare(b.time)).slice(-100);
+  if(data.data.length && !bars.size)throw new MarketError('MARKET_DATA','历史日线未返回有效的已收盘日期，请稍后重试');
+  return [...bars.values()].sort((a, b) => a.time.localeCompare(b.time)).slice(-limit);
 }
 
 function directCandidate(query: string, allowBareStock = false): Instrument | undefined {

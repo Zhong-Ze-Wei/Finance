@@ -7,7 +7,7 @@ import {intervalStudy,askInterval} from './research-interval.ts';
 import {clientObservation,observation,observe} from './observation.ts';
 import {rollBars,resolvePeriod,timeTicks} from '../web/chart-data.ts';
 import {toBar} from './discovery/sources.ts';
-import {mainlandPage} from './chart-history.ts';
+import {mainlandPage,cachedCryptoBars,rememberOlderDailyPage} from './chart-history.ts';
 import {watchInstrument,templates} from '../shared/screen.ts';
 import type {EventRecord} from '../shared/contracts.ts';
 import {screen} from './discovery/screener.ts';
@@ -149,4 +149,17 @@ test('十年图在真实年度首根 K 线上标注年份，小屏减少刻度�
   assert.deepEqual(timeTicks(months,210),[]);
   const hour=months.slice(0,24).map((m,k)=>({...m,time:new Date(Date.UTC(2026,2,4,k)).toISOString()}));
   for(const tick of timeTicks(hour,680,true))assert.equal(tick.label,hour[tick.index].time.slice(11,16));
+});
+
+test('数字资产缓存不越过缺口，不读取其他交易对，跨页只复用近期连续的 UTC 收盘',()=>{
+  const store=new Store();
+  const coin={id:'coin',market:'crypto' as const,priceId:'BTC-USDT'};
+  const close=(k:number)=>({time:'2026-07-0'+k+'T00:00:00.000Z',open:'1',high:'1',low:'1',close:'1'});
+  try{
+    rememberOlderDailyPage(store,coin,close(5).time,[close(1),close(3),close(4)],+when);
+    rememberOlderDailyPage(store,coin,close(7).time,[close(5),close(6)],+when);
+    assert.deepEqual(cachedCryptoBars(store,coin,close(6).time,+when),[close(3),close(4),close(5)]);
+    assert.equal(cachedCryptoBars(store,{...coin,priceId:'ETH-USDT'},close(7).time,+when).length,0);
+    assert.equal(cachedCryptoBars(store,coin,close(7).time,+when+4*86400000).length,0);
+  }finally{store.close();}
 });
