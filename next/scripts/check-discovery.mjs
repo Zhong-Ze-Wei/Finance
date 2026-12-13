@@ -220,6 +220,11 @@ try {
         const text=(await import('node:fs')).readFileSync(await file.path(),'utf8');
         assert.equal(text.split('\r\n').length,31);
         assert.ok(!text.includes(token)&&!text.includes('510300'));
+        assert.ok(text.includes('http.p95_max_ms'));
+        const report=page.waitForEvent('download');
+        await btn('下载运行摘要').click();
+        const contents=(await import('node:fs')).readFileSync(await (await report).path(),'utf8');
+        assert.ok(contents.includes('市场与筛选')&&!contents.includes('本地隔离验收')&&!contents.includes(token));
         await exitDialog();
       }
       assert.equal(store.list('deliveries').length,0);

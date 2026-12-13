@@ -104,7 +104,17 @@ test('匿名统计按上海日期分桶，排除测试、预览、敏感输入�
       s.put<EventRecord>('events',{id,kind,occurredAt:at.toISOString(),title:'私有标题',body:'test@example.invalid',channelIds:['ch'],evidence:{}});
       s.put('deliveries',{id:id+':ch',eventId:id,channelId:'ch',status,attempts:1,acceptedAt:at.toISOString()});
     }
+    for(const [i,mode] of ['compared','correction'].entries()){
+      s.put('screenChanges',{id:'a:1:1:snap'+i,snapshot:'snap'+i,screen:'a',day:'2026-07-08',at:when.toISOString(),
+        mode,held:i,changes:[{kind:i?'replaced':'entered',name:'不可外传'}]});
+    }
     const view=observation(s,when,1);
+    assert.equal(view.totals['screen.runs'],1);
+    assert.equal(view.totals['screen.replaced'],1);
+    assert.equal(view.totals['screen.entered'],undefined);
+    assert.equal(view.totals['screen.held'],1);
+    assert.equal(view.series[0].p95?.http,150);
+    assert.ok(!JSON.stringify(view).includes('不可外传'));
     assert.equal(view.totals['ui.watch'],1);assert.equal(view.totals.http,1);
     assert.equal(view.latency.http.p95,150);
     assert.equal(view.totals.triggers,2);assert.equal(view.totals.tests,1);

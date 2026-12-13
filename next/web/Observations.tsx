@@ -1,29 +1,58 @@
 import {useEffect,useState} from 'react';
-import {Download,RefreshCw,Activity} from 'lucide-react';
+import {Download,FileText,RefreshCw,Activity} from 'lucide-react';
 import {api,json,dateTime} from './api.ts';
 import {configureUsage} from './usage.ts';
 import {Toggle} from './components.tsx';
 import {interactionLabels,interactions,type Observation} from '../shared/observation.ts';
 import './observation.css';
 
-function exportFile(data:Observation) {
-  const keys=[...new Set(data.series.flatMap(row=>Object.keys(row.counters)))].sort();
-  const contents=[['day',...keys],...data.series.map(row=>[row.id,...keys.map(k=>row.counters[k]??'')])]
-    .map(row=>row.join(',')).join('\r\n');
-  const href=URL.createObjectURL(new Blob(['\ufeff',contents],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=href;a.download='finance-'+data.series[0].id+'-'+data.series.at(-1)!.id+'.csv';a.click();
+function saveFile(data:Observation,contents:string,ext:'csv'|'txt') {
+  const href=URL.createObjectURL(new Blob(['\ufeff',contents],{type:(ext==='csv'?'text/csv':'text/plain')+';charset=utf-8'}));
+  const a=document.createElement('a');a.href=href;a.download='finance-'+data.series[0].id+'-'+data.series.at(-1)!.id+'.'+ext;a.click();
   setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
+function exportFile(data:Observation) {
+  const keys=[...new Set(data.series.flatMap(row=>Object.keys(row.counters)))].filter(k=>/^[A-Za-z][A-Za-z0-9._-]*$/.test(k)).sort();
+  const names=Object.keys(data.latency).filter(k=>/^[A-Za-z][A-Za-z0-9._-]*$/.test(k)).sort();
+  const contents=[['day',...keys,...names.map(k=>k+'.p95_max_ms')],...data.series.map(row=>[
+    row.id,...keys.map(k=>row.counters[k]??''),...names.map(k=>row.p95?.[k]===null?'>300000':row.p95?.[k]??'')
+  ])].map(row=>row.join(',')).join('\r\n');
+  saveFile(data,contents,'csv');
+}
+function exportSummary(data:Observation) {
+  const n=(key:string)=>data.totals[key]??0;
+  const ship=data.snapshot;
+  const lines=[
+    '持仓观察 · '+data.series[0].id+' 至 '+data.series.at(-1)!.id+'（上海时间）',
+    '统计截至 '+dateTime(data.through)+'，运行计数始于 '+(data.first??'尚无记录')+'。',
+    '',
+    '提醒与投递',
+    '触发 '+n('triggers')+' 次，筛选变化通知 '+n('screenEvents')+' 次，仅记录 '+n('recordOnly')+' 次。测试 '+n('tests')+' 次已排除。',
+    '正式投递 '+n('deliveries')+' 笔，服务商受理 '+n('delivery.accepted')+' 笔，失败 '+n('delivery.failed')+' 笔，状态未知 '+n('delivery.unknown')+' 笔，待处理 '+(n('delivery.pending')+n('delivery.sending'))+' 笔。受理不代表已送达。',
+    '',
+    '市场与筛选',
+    ...(ship?['最近市场日 '+ship.day+'，覆盖 '+(ship.venues.SSE.priced+ship.venues.SZSE.priced)+' / '+ship.universe+' 只，'+(ship.complete?'已核对':'部分数据待补')+'。']:[]),
+    '市场核对 '+n('market.checks')+' 次，失败 '+n('market.error')+' 次。行情检查 '+n('quoteChecks')+' 次，不可用 '+n('quoteBlocked')+' 次。',
+    '筛选记录 '+n('screen.runs')+' 份，新入选 '+n('screen.entered')+' 项，退出 '+n('screen.left')+' 项，更换代表 '+n('screen.replaced')+' 项，资料不足保留 '+n('screen.held')+' 项。',
+    '',
+    '内容和服务',
+    '新闻 '+n('news')+' 条，分析完成 '+n('news.analyzed')+' 条。AI 任务 '+n('ai')+' 个，成功 '+n('ai.succeeded')+' 个，缓存命中 '+n('ai.cache')+' 次，已计量 '+n('ai.tokens')+' tokens。',
+    'API 请求 '+n('http')+' 次，服务错误 '+n('http.5xx')+' 次，中断 '+n('http.abort')+' 次。',
+    ...Object.entries(data.latency).filter(([k])=>names[k]).map(([k,h])=>names[k]+' · '+h.samples+' 个样本，P95 上界 '+ms(h.p95)+'。'),
+    ...(data.ui?['','交互次数（按操作计数）',...interactions.map(k=>interactionLabels[k]+' '+n('ui.'+k)+' 次')]:[]),
+  ];
+  saveFile(data,lines.join('\r\n'),'txt');
+}
 const pct=(n:number,d:number)=>d?Math.min(100,100*n/d).toFixed(1)+'%':'—';
-const ms=(n?:number|null)=>n==null?'—':n>=1000?(n/1000)+' 秒':n+' ms';
-const names:Record<string,string>={chart:'历史行情',dashboard:'看盘首页',discovery:'ETF 发现',qa:'问答',news:'新闻',search:'搜索',aiTask:'AI 任务',poll:'轮询',accept:'推送受理','ui.ready':'首图可用',other:'其他接口',probe:'外部探测'};
+const ms=(n?:number|null)=>n===null?'超过 5 分钟':n===undefined?'—':n>=1000?(n/1000)+' 秒':n+' ms';
+const names:Record<string,string>={chart:'历史行情',interval:'区间复盘',refresh:'市场核对',dashboard:'看盘首页',discovery:'ETF 发现',qa:'问答',news:'新闻',search:'搜索',aiTask:'AI 任务',poll:'轮询',accept:'推送受理','ui.ready':'首图可用',other:'其他接口',probe:'外部探测'};
 export default function Observations() {
   const [days,setDays]=useState(7);
   const [revision,change]=useState(0);
   const [data,setData]=useState<Observation|null>(null);
   const [fail,setFail]=useState('');
   const [busy,setBusy]=useState(false);
-  const [metric,select]=useState('triggers');
+  const [metric,select]=useState('http');
   useEffect(()=>{
     const c=new AbortController();
     setFail('');
@@ -34,12 +63,12 @@ export default function Observations() {
   const n=(k:string)=>d[k]??0;
   const snapshot=data?.snapshot;
   const values=data?.series.map(x=>x.counters[metric]??0)??[];
-  const top=Math.max(1,...values);
+  const peak=Math.max(0,...values),top=Math.max(1,peak);
   const last=data?.series.at(-1);
   const cards=[
     ['triggers','价格与指标触发',n('triggers'),n('screenEvents')+' 次筛选变化通知'],
     ['delivery.accepted','服务商受理',n('delivery.accepted'),n('deliveries')+' 笔正式投递 · '+n('delivery.unknown')+' 笔未知'],
-    ['http','API 请求',d.http??'—','P95 ≤ '+ms(data?.latency.http?.p95)+' · '+n('http.5xx')+' 次服务错误'],
+    ['http','API 请求',d.http??'—',(data?.latency.http?.samples?'P95 上界 '+ms(data.latency.http.p95)+' · ':'')+n('http.5xx')+' 次服务错误'],
     ['quoteChecks','行情检查',d.quoteChecks??'—',n('quoteBlocked')+' 次报价不可用'],
     ['ai','AI 任务',n('ai'),n('ai.succeeded')+' 成功 · '+n('ai.cache')+' 次缓存命中'],
     ['news','新闻入库',n('news'),n('news.analyzed')+' 已分析 · '+n('news.failed')+' 失败'],
@@ -57,6 +86,7 @@ export default function Observations() {
       <div className="observe__tools"><div className="segmented segmented--small" aria-label="统计范围" role="group">
         {[1,7,30,90].map(k=><button type="button" aria-pressed={k===days} className={k===days?'is-active':''} key={k} onClick={()=>{if(days!==k){setDays(k);setData(null);}}}>{k===1?'今天':k+' 天'}</button>)}
       </div><button type="button" className="button button--icon" aria-label="刷新统计" onClick={()=>change(n=>n+1)}><RefreshCw size={16}/></button>
+      <button type="button" className="button button--icon" title="下载运行摘要" aria-label="下载运行摘要" disabled={!data} onClick={()=>data&&exportSummary(data)}><FileText size={16}/></button>
       <button type="button" className="button button--icon" title="导出每日计数 CSV" aria-label="导出每日计数 CSV" disabled={!data} onClick={()=>data&&exportFile(data)}><Download size={16}/></button></div>
     </header>
     {fail && <p role="alert">{fail}</p>}
@@ -65,8 +95,8 @@ export default function Observations() {
         <span>{label}</span><strong>{value.toLocaleString()}</strong><small>{hint}</small>
       </button>)}</div>
       <div className="observe__plot" aria-label={cards.find(c=>c[0]===metric)?.[1]+'每日变化'}>
-        <div>{data.series.map((row,i)=><i key={row.id} title={row.id+' · '+values[i]} style={{height:Math.max(2,100*values[i]/top)+'%',opacity:values[i]?1:.18}}/>)}</div>
-        <small>{data.series[0].id} 至 {last?.id} · 每日最高 {Math.max(...values)}</small>
+        {peak>0&&<div>{data.series.map((row,i)=><i key={row.id} title={row.id+' · '+values[i]} style={{height:Math.max(2,100*values[i]/top)+'%',opacity:values[i]?1:.18}}/>)}</div>}
+        <small>{data.series[0].id} 至 {last?.id} · {cards.find(c=>c[0]===metric)?.[1]} · {peak>0?'单日最高 '+peak+' 次，出现在 '+data.series[values.indexOf(peak)].id:'本段暂无计数'}</small>
       </div>
       <p className="observe__sub">{n('recordOnly')} 次仅记录 · 排除 {n('tests')} 次测试 · {n('delivery.pending')+n('delivery.sending')} 待处理 · {n('delivery.failed')} 失败 · {n('attempts')} 次投递尝试。受理仅代表服务商已接单。</p>
       <div className="observe__market"><div><strong>沪深 ETF 收盘快照</strong>
@@ -76,6 +106,11 @@ export default function Observations() {
           {snapshot.problems.length>0 && <small>变化通知暂缓 · {snapshot.problems.join('，')}</small>}</>}
         <small>{data.refresh?.note}{data.refresh?.phase==='loading' && !!data.refresh.expected?' · '+data.refresh.completed+' / '+data.refresh.expected:''}</small>
       </div>
+      <details><summary>市场核对与筛选变化</summary>
+        <p>共核对 {n('market.checks')} 次，完成 {n('market.ready')} 次，部分完成 {n('market.partial')} 次，失败 {n('market.error')} 次。</p>
+        <p>筛选记录 {n('screen.runs')} 份，含首次记录 {n('screen.baselines')} 份、同日修订 {n('screen.corrections')} 份。按订阅汇总，同一交易日取最新版本。</p>
+        <p>新入选 {n('screen.entered')} 项 · 退出 {n('screen.left')} 项 · 更换代表 {n('screen.replaced')} 项 · 持续入选 {n('screen.retained')} 项 · 恢复可比 {n('screen.restored')} 项 · 离开目录 {n('screen.unlisted')} 项 · 缺数保留 {n('screen.held')} 项。</p>
+      </details>
       <details><summary>规则执行与 AI 用量</summary>
         <p>{n('eligible')} 次启用规则检查 · {n('evaluated')} 次新观测 · {n('duplicate')} 次重复观测 · {n('missingQuote')} 次缺报价 · {n('missingHistory')} 次缺日线 · {n('budgetStops')} 次达每日上限。</p>
         <p>模型返回用量的任务 {n('ai.metered')} 个，共 {n('ai.tokens').toLocaleString()} tokens。查询工具调用 {n('ai.search')} 次，失败 {n('ai.failed')} 个，结果未知 {n('ai.unknown')} 个。</p>

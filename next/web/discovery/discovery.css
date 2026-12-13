@@ -238,3 +238,6 @@
   .discover__actions .button {font-size:12px;min-width:0;white-space:nowrap;}
   .discover__actions .button:not(.draft-entry) svg {display:none;}
 }
+
+/* A toast from the preceding screen should never hide a field in a dialog. */
+body:has([role=dialog]) .etf-toast {display:none;}

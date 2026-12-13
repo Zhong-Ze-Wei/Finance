@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { interactions,type Observation,type HealthDay } from '../shared/observation.ts';
+import { changeLabels } from '../shared/subscriptions.ts';
 import { dayMs,mainlandTime } from '../shared/mainland-session.ts';
 import type { MarketBook } from './discovery/book.ts';
 import type { Store } from './store.ts';
@@ -55,7 +56,8 @@ export function observeHTTP(store:Store,now:()=>Date):RequestHandler {
     if (/^\/(?:observation|health|auth)(?:\/|$)/.test(req.path)) return next();
     const t=performance.now();
     // These labels are a fixed set. Never append URLs, payloads, identities or error text.
-    const family=/^\/dashboard/.test(req.path)?'dashboard':/\/bars\b/.test(req.path)?'chart':/^\/discovery/.test(req.path)?'discovery'
+    const family=/^\/dashboard/.test(req.path)?'dashboard':/\/bars\b/.test(req.path)?'chart':/^\/(discovery|screens)\b/.test(req.path)?'discovery'
+      :/\/interval$/.test(req.path)?'interval'
       :/\/research\/ask|\/interval\/ask|\/analy(?:ze|sis)/.test(req.path)?'qa':/^\/news/.test(req.path)?'news':/^\/instruments/.test(req.path)?'search':'other';
     const probe=req.get('X-Finance-Probe')==='1';
     let done=false;
@@ -151,8 +153,38 @@ export function observation(store:Store,now:Date,days:number,market?:MarketBook)
   for(const r of store.db.prepare("SELECT substr(datetime(json_extract(value,'$.receivedAt'),'+8 hours'),1,10) day, json_extract(value,'$.status') status,count(*) n FROM records WHERE collection='newsItems' AND json_extract(value,'$.receivedAt') BETWEEN ? AND ? GROUP BY day,status").all(from,until)){
     const d=map.get(String(r.day));if(d){count(d,'news',Number(r.n));count(d,'news.'+r.status,Number(r.n));}
   }
+  // Attribute a corrected screen to its last calculation for that trading
+  // date and subscription version, never sum both drafts of the same list.
+  const changes=store.db.prepare(
+    "WITH latest AS (SELECT value,row_number() OVER(PARTITION BY json_extract(value,'$.screen'),json_extract(value,'$.day'),"+
+    "substr(id,1,length(id)-length(json_extract(value,'$.snapshot'))-1) ORDER BY updated_at DESC,rowid DESC) rank "+
+    "FROM records WHERE collection='screenChanges' AND json_extract(value,'$.at') BETWEEN ? AND ?) "+
+    "SELECT substr(datetime(json_extract(value,'$.at'),'+8 hours'),1,10) AS date,json_extract(value,'$.mode') AS mode,"+
+    "json_extract(value,'$.held') held,json_extract(value,'$.changes') changes FROM latest WHERE rank=1"
+  ).iterate(from,until);
+  for(const r of changes) {
+    const d=map.get(String(r.date));
+    if(!d)continue;
+    count(d,'screen.runs');
+    if(r.mode==='baseline'){count(d,'screen.baselines');continue;}
+    if(r.mode==='correction')count(d,'screen.corrections');
+    count(d,'screen.held',Number(r.held)||0);
+    for(const change of JSON.parse(String(r.changes??'[]')))if(Object.hasOwn(changeLabels,change.kind))count(d,'screen.'+change.kind);
+  }
+  if(market) {
+    for(const row of market.db.prepare('SELECT started,finished,state FROM runs WHERE started BETWEEN ? AND ?').iterate(from,until)){
+      const d=map.get(mainlandTime(Date.parse(String(row.started))).date);
+      if(!d)continue;
+      count(d,'market.checks');
+      if(['ready','error','partial','running'].includes(String(row.state)))count(d,'market.'+row.state);
+      if(row.finished)duration(d,'refresh',Date.parse(String(row.finished))-Date.parse(String(row.started)));
+    }
+  }
   const aggregate=blank('');
-  for(const d of map.values())merge(aggregate,d);
+  for(const d of map.values()) {
+    merge(aggregate,d);
+    d.p95=Object.fromEntries(Object.entries(d.latency).map(([k,h])=>[k,summary(h).p95]));
+  }
   return {days,through:until,first:first?String(first):null,ui:uiEnabled(store),series:[...map.values()],totals:aggregate.counters,
     latency:Object.fromEntries(Object.entries(aggregate.latency).map(([k,h])=>[k,summary(h)])),
     snapshot:market?.info(),refresh:market?.status(),sessions:market?.recent(days)??[]};
