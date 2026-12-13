@@ -278,7 +278,7 @@ export default function App() {
     observer.observe(node);
     updateRail();
     return () => observer.disconnect();
-  }, [category,railKey,updateRail]);
+  }, [category,railKey,updateRail,discover]);
   const rememberedId = selectedVisibleId(selectedId, boardIds);
   const currentId = selectedVisibleId(rememberedId, ids);
   const revealCard = useCallback((id: string, focus: boolean) => {
@@ -861,7 +861,10 @@ export default function App() {
           {(rail.back || rail.forward) && <div className="asset-rail-controls" role="group" aria-label="横向浏览关注卡片"><button className="button button--icon button--ghost" aria-label="向左浏览卡片" disabled={!rail.back} onClick={()=>moveCardRail(-1)}><ChevronLeft size={17}/></button><button className="button button--icon button--ghost" aria-label="向右浏览卡片" disabled={!rail.forward} onClick={()=>moveCardRail(1)}><ChevronRight size={17}/></button></div>}
           <button className="button button--ghost" aria-label="刷新行情" disabled={busy === 'poll'} onClick={() => void refreshQuotes()}><RefreshCw className={busy === 'poll' ? 'spin' : ''} size={16} /><span>刷新行情</span></button><button className="button button--ghost" aria-label="管理卡片" disabled={!dashboard.positions.length} onClick={event=>openBoardManager(event.currentTarget)}><LayoutGrid size={16} /><span>管理卡片</span></button><button className="button button--primary" aria-label="添加资产" data-add-asset onPointerEnter={()=>void loadPositionForm().catch(()=>{})} onClick={event=>openPositionEditor(event.currentTarget)}><Plus size={17} /><span>添加资产</span></button></div></div>
           {cards.length ? <><div key={category} id="watchlist-cards" className="asset-board__grid" style={{'--cards-visible':Math.min(cards.length,6)} as CSSProperties} ref={boardGrid} onScroll={updateRail}>{cards.map(card => <AssetCard key={card.position.id} {...card} selected={card.position.id === currentId} trend={dashboard.trends?.[card.position.instrumentId]} onSelect={() => selectAsset(card.position.id)} />)}</div>
-          </> : <Empty title={boardIds.length ? '这个分类暂无显示的资产' : dashboard.positions.length ? '所有卡片已隐藏' : '还没有关注的资产'} detail={dashboard.positions.length ? '在管理卡片中恢复显示，后台提醒仍然运行。' : '按名称或代码查找 ETF、股票或数字资产。'} action={<button className="button" onClick={event=>boardIds.length ? setCategory('all') : dashboard.positions.length ? openBoardManager(event.currentTarget) : openPositionEditor(event.currentTarget)}><LayoutGrid size={17} />{boardIds.length ? '查看全部' : dashboard.positions.length ? '管理卡片' : '添加资产'}</button>} />}
+          </> : <Empty title={boardIds.length ? '这个分类暂无显示的资产' : dashboard.positions.length ? '所有卡片已隐藏' : '还没有关注的资产'} detail={dashboard.positions.length ? '在管理卡片中恢复显示，后台提醒仍然运行。' : '先按回撤、成交额和费率找 ETF，也可以直接搜索股票、基金或数字资产。'} action={dashboard.positions.length
+            ? <button className="button" onClick={event=>boardIds.length ? setCategory('all') : openBoardManager(event.currentTarget)}><LayoutGrid size={17}/>{boardIds.length?'查看全部':'管理卡片'}</button>
+            : <div className="empty-board-actions"><a className="button button--primary" href="#discover"><Compass size={17}/>从 ETF 发现开始</a>
+              <button className="button" onClick={event=>openPositionEditor(event.currentTarget)}><Search size={17}/>按名称或代码添加</button></div>} />}
         </section>
         {selected && <section className="asset-workspace" id="asset-detail" ref={market.pane} data-market-page={market.page} tabIndex={-1} aria-label={`${selected.instrument.name}行情与研究`}>
           <div className="asset-market-reading">

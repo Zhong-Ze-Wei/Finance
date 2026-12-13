@@ -27,7 +27,7 @@ const token=randomBytes(32).toString('hex');
 const errors=[];
 const browser=await chromium.launch({executablePath:process.env.FINANCE_CHROMIUM_PATH});
 try {
-  const sizes=[[1440,900,2],[1280,720,6],[1920,1080,7],[2560,1080,1],[1024,768,19],[390,844,1],[320,470,2]];
+  const sizes=[[1440,900,2],[1280,720,6],[1920,1080,7],[2560,1080,1],[1024,768,19],[390,844,1],[320,470,2],[1366,768,0]];
   for(const [width,height,count] of sizes){
     const touch=width<600;
     const context=await browser.newContext({viewport:{width,height},hasTouch:touch,isMobile:touch,serviceWorkers:'block',timezoneId:'Asia/Taipei'});
@@ -94,6 +94,20 @@ try {
     page.on('response',r=>{if(r.status()>=400)errors.push([width,r.status(),new URL(r.url()).pathname]);});
     try{
       await page.goto(url+'#asset-board',{waitUntil:'networkidle'});
+      if(!count) {
+        await find('.empty-board-actions').waitFor();
+        await screen('empty');
+        await page.getByRole('link',{name:'从 ETF 发现开始'}).click();
+        await find('.etf-card').first().waitFor();
+        assert.equal(store.list('positions').length,0);
+        await find('.etf-watch').first().click();
+        await find('.etf-watch[data-active=true]').first().waitFor();
+        assert.equal(store.list('positions').length,1);
+        assert.equal(store.list('positions')[0].holdingEnabled,false);
+        assert.equal(store.list('rules').length,0);
+        assert.equal(store.list('deliveries').length,0);
+        continue;
+      }
       await find('.market-chart__svg').first().waitFor();
       await screen('chart');
       if(width===1440){

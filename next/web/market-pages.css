@@ -587,3 +587,7 @@ html:has(.workspace--market):has(.modal--chart-targets, .modal--market-options, 
 }
 
 .market-preview-badge {padding:6px 12px;text-align:center;color:var(--accent);background:var(--accent-soft);font-size:12px;line-height:1.5;}
+
+.empty-board-actions {display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;}
+.empty-board-actions a {text-decoration:none;}
+.empty-board-actions .button {min-height:44px;}
