@@ -9,6 +9,8 @@ import { ErrorBox, Modal, PriceChart } from './components.tsx';
 import ReportMarkdown, { preloadReportMarkdown, type ReportCitation } from './ReportMarkdown.tsx';
 import { researchSessionKey, type ResearchSessionState, type ResearchSessions } from './research-sessions.ts';
 import { sourceHost } from './ResearchSources.tsx';
+import RecentStudy from './RecentStudy.tsx';
+import type {Bar} from '../shared/contracts.ts';
 import ResearchNews from './ResearchNews.tsx';
 import PublicationChart, { ResearchPublicationChart } from './PublicationChart.tsx';
 import { focusResearchCitation, matchingResearchCitations } from './research-citation-focus.ts';
@@ -29,8 +31,8 @@ type EvidenceDetail =
   | {kind:'external'; source:ResearchExternalSource & {url:string}};
 type EvidenceDialog = EvidenceDetail & {trigger:HTMLButtonElement; index:number; triggerTop:number; answer:ResearchSessionState['answer']};
 
-export default function ResearchDesk({positionId,instrumentId,name,newsEnabled,newsItems:items,newsError,onRetryNews,aiEnabled,searchEnabled,dailySelection,onOpenNews,onSettings,focusFromNews,sessions}: {
-  positionId:string; instrumentId:string; name:string; newsEnabled:boolean; aiEnabled:boolean;
+export default function ResearchDesk({positionId,instrumentId,studyBars,name,newsEnabled,newsItems:items,newsError,onRetryNews,aiEnabled,searchEnabled,dailySelection,onOpenNews,onSettings,focusFromNews,sessions}: {
+  positionId:string; instrumentId:string; studyBars?:Bar[]; name:string; newsEnabled:boolean; aiEnabled:boolean;
   newsItems:NewsBrief[]|null; newsError:boolean; onRetryNews:()=>void;
   searchEnabled:boolean; dailySelection?: { time:string; date?:string };
   onOpenNews:(trigger:HTMLButtonElement,articleId?:string,backLabel?:string,resumeReading?:boolean,evidence?:AnswerNewsEvidence,preview?:NewsPreview)=>void; onSettings:()=>void;
@@ -160,7 +162,7 @@ export default function ResearchDesk({positionId,instrumentId,name,newsEnabled,n
   const externalEvidence = evidence?.kind==='external' ? evidence.source : null;
   return <div className="research-desk">
     <section ref={qaPanel} tabIndex={-1} className="research-qa panel" aria-label="AI 问答">
-      <header className="research-panel-heading"><h3><Sparkles size={18}/>AI 问答助手</h3></header>
+      <header className="research-panel-heading"><h3><Sparkles size={18}/>{aiEnabled?'AI 问答助手':'行情复盘'}</h3></header>
       {(history.length > 0 || answer || pendingQuestion) && <div className="research-conversation" ref={conversation} tabIndex={0} role="region" aria-label="对话记录">
         {history.map((turn,index) => <article className="research-answer" key={index}>
           <h4>{turn.question}</h4>
@@ -217,9 +219,13 @@ export default function ResearchDesk({positionId,instrumentId,name,newsEnabled,n
           <button className="button button--ghost" type="button" onClick={()=>useQuestion(basisQuestion)}>{basisQuestion}</button>
           <button className="button button--ghost" type="button" onClick={()=>useQuestion(generalQuestion)}>{generalQuestion}</button>
         </div>}
-      </form> : <button className="button" onClick={onSettings}>配置 AI</button>}
+      </form> : <>
+        {studyBars && <RecentStudy mode="shortcuts" positionId={positionId} bars={studyBars}/>}
+        <button className="button" onClick={onSettings}>配置 AI</button>
+      </>}
     </section>
-    <ResearchNews name={name} items={items} enabled={newsEnabled} error={newsError} expanded={showAllNews}
+    <ResearchNews name={name} items={items}
+      alternative={studyBars && <RecentStudy mode="events" positionId={positionId} bars={studyBars}/>} enabled={newsEnabled} error={newsError} expanded={showAllNews}
       aiEnabled={aiEnabled} selectedIds={selected.map(item=>item.id)} limitReached={hitLimit && selected.length>=MAX_RESEARCH_ARTICLES}
       onExpandedChange={expanded=>update({showAllNews:expanded})} onOpenArchive={onOpenNews}
       onOpenArticle={(trigger,item)=>onOpenNews(trigger,item.id,undefined,false,undefined,item)}

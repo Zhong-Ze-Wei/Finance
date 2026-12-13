@@ -1,0 +1,16 @@
+.recent-study {display:grid; gap:8px; margin:10px 0 16px; grid-column:1/-1; font-size:14px; line-height:1.5;}
+.recent-study>span {color:var(--muted); margin-bottom:5px;}
+.recent-study header,.recent-study button {display:flex;align-items:center;gap:10px;}
+.recent-study header {font-size:14px;font-weight:600;margin-block-end:2px;}
+.recent-study header small {font-size:12px;color:var(--muted);font-weight:400;}
+.recent-study button {width:100%;padding:12px;text-align:left;border:1px solid var(--border);background:var(--field);border-radius:12px;transition:background .15s ease;}
+.recent-study button:hover,.recent-study button:focus-visible {background:var(--accent-soft);}
+.recent-study svg {color:var(--accent);flex:none;}
+.recent-study button svg:last-child {margin-inline-start:auto;}
+.recent-study time {color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.recent-study--events button {padding:10px 14px;}
+.recent-study--events span {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+@media(max-width:640px) {
+  .recent-study {font-size:13px;gap:5px;}
+  .recent-study button {padding:9px;min-height:40px;}
+}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import type { NewsBrief } from '../shared/news-brief.ts';
 import { MAX_RESEARCH_ARTICLES } from '../shared/research.ts';
@@ -15,6 +15,7 @@ function newsPreviewLimit(aiEnabled: boolean) {
 
 type Props = {
   name: string;
+  alternative?: ReactNode;
   items: NewsBrief[] | null;
   enabled: boolean;
   error: boolean;
@@ -40,7 +41,7 @@ function revealNewsControl(control: HTMLButtonElement | null | undefined) {
 }
 
 export default function ResearchNews({
-  name, items, enabled, error, expanded, selectedIds, aiEnabled, limitReached,
+  name, items, alternative, enabled, error, expanded, selectedIds, aiEnabled, limitReached,
   onExpandedChange, onOpenArchive, onOpenArticle, onAttach, onGoToResearch, onRetry,
 }: Props) {
   const panel = useRef<HTMLElement>(null);
@@ -115,6 +116,7 @@ export default function ResearchNews({
       })}
     </ul> : error && enabled ? <button type="button" className="text-button" onClick={onRetry}>重试读取新闻</button>
       : <p className="research-status" role="status">{!enabled ? '新闻模块已关闭。' : items ? '近期暂无符合条件的报道。' : '正在读取近期报道…'}</p>}
+    {(!enabled || (items?.length===0&&!error))&&alternative}
     {(canExpand || canAsk) && <div className="research-news__actions">
       {canExpand && <button type="button" className="text-button research-more" ref={toggle} aria-expanded={expanded}
         aria-controls={listId} onClick={() => {

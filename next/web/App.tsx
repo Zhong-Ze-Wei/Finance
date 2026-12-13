@@ -948,6 +948,7 @@ ${sourceError}`} />}
                 positionId={selected.id} instrumentId={selected.instrumentId} name={selected.instrument.name}
                 newsEnabled={dashboard.settings.news.enabled} newsRevision={(dashboard.health.news as {lastRunAt?:string|null}|undefined)?.lastRunAt}
                 aiEnabled={dashboard.settings.ai.enabled} searchEnabled={Boolean((dashboard.health.news as {fullText?:{configured?:boolean}}|undefined)?.fullText?.configured) || (dashboard.settings.ai.protocol==='openai' && dashboard.settings.ai.baseUrl.replace(/\/+$/, '')==='https://aiping.cn/api/v1')}
+                studyBars={market.page==='research' && interval==='1d' && !previewing && !dashboard.settings.demoMode ? currentBars?.bars : undefined}
                 dailySelection={pinnedTime ? {time:pinnedTime,date:pinnedBar ? barDate(pinnedBar) : undefined} : undefined}
                 focusFromNews={standaloneNews?.parked && standaloneNews.positionId===selected.id ? standaloneNews.returnTrigger??true : undefined}
                 onSettings={()=>setSettingsOpen('ai')} onOpenNews={(trigger,articleId,backLabel,resumeReading,evidence,preview)=>{

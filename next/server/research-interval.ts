@@ -124,8 +124,8 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   const prices=studyPrices(bars,suppress,moments,excluded);
   if(!prices)notes.push('这个区间没有可用的收盘数据。');
   else if(prices.first!==from||prices.last!==to)notes.push('区间统计仅覆盖 '+prices.first+' 至 '+prices.last+' 的有效收盘。');
-  const recent=store.db.prepare("SELECT value FROM records WHERE collection='newsItems' AND EXISTS (SELECT 1 FROM json_each(records.value,'$.instrumentIds') WHERE value=?)")
-    .iterate(i.id);
+  const recent=cfg.news.enabled?store.db.prepare("SELECT value FROM records WHERE collection='newsItems' AND EXISTS (SELECT 1 FROM json_each(records.value,'$.instrumentIds') WHERE value=?)")
+    .iterate(i.id):[];
   const archive:Moment[]=[];
   const seen=new Set<string>();
   let oldest:string|undefined,latest:string|undefined;
@@ -144,7 +144,7 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   }
   const shown=archive.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,80);
   moments.push(...shown);
-  if(!archive.length)notes.push(!oldest?'本工作区还没有该标的的新闻档案。':'本段档案未收录相关新闻，不能据此判断当时没有事件。');
+  if(!archive.length)notes.push(!cfg.news.enabled?'新闻模块已关闭。':!oldest?'本工作区还没有该标的的新闻档案。':'本段档案未收录相关新闻，不能据此判断当时没有事件。');
   if(position) {
     const rows=store.db.prepare("SELECT value FROM records WHERE collection='events' AND json_extract(value,'$.positionId')=? AND json_extract(value,'$.occurredAt')>=? AND json_extract(value,'$.occurredAt')<? ORDER BY json_extract(value,'$.occurredAt') DESC")
       .iterate(position,new Date(Date.parse(from)-dayMs).toISOString(),new Date(Date.parse(to)+dayMs*2).toISOString());

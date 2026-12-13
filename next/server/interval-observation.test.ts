@@ -54,6 +54,10 @@ test('区间事件按市场日期、关联资产与归档时间筛选，折算�
       return {model:'offline',content:'本地回执'};
     }});
     assert.equal(answer.answer,'本地回执');
+    const cfg=getSettings(store);cfg.news.enabled=false;saveSettings(store,cfg);
+    const quiet=intervalStudy(store,book,id,span,when);
+    assert.equal(quiet.news.count,0);
+    assert.equal(quiet.moments.some(m=>m.kind==='news'),false);
   }finally{store.close();book.close();}
 });
 test('区间跨折算自动选用同日期可比价，数据缺口和可比价跳变均回落到原价且不造收益',()=>{

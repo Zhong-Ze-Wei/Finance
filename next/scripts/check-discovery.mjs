@@ -107,7 +107,11 @@ try {
         await find('.research-qa').waitFor();
         await find('.research-news').waitFor();
         await page.waitForFunction(h=>document.querySelector('.market-chart__svg').getBoundingClientRect().height<h*.65,original.height);
+        await find('.recent-study--events button').first().waitFor();
         await screen('research');
+        await find('.research-qa .recent-study button').first().click();
+        await find('.span-local').waitFor();
+        await exitDialog();
         await page.mouse.move(width*.65,100);await page.mouse.wheel(0,-160);
         await page.waitForFunction(()=>scrollY<=1&&document.getElementById('asset-detail')?.dataset.marketPage==='chart'&&!document.documentElement.hasAttribute('data-returning-overview'));
         const zoom=btn('放大图表').first(),start=page.getByRole('slider',{name:'视窗起点'}).first();
