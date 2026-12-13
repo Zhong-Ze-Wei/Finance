@@ -8,6 +8,7 @@ export type HealthDay = {
 export type Observation = {
   days:number; through:string; first:string|null; ui:boolean; series:HealthDay[];
   totals:Record<string,number>; latency:Record<string,{samples:number;p50:number|null;p95:number|null;p99:number|null}>;
+  screens?:{saved:number;active:number;blocked:number;waiting:number;current:number};
   snapshot?:MarketInfo; refresh?:RefreshStatus; sessions:MarketInfo[];
 };
 export const interactionLabels: Record<Interaction,string> = {

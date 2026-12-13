@@ -40,6 +40,15 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
   const prev=status?.subscription;
   const details=ruleDeliveryStatus(channels,ids,dashboard.channelTests);
   const ready=mode==='record'||(ids.length>0&&details.destinations.length===ids.length);
+  async function review(r:ScreenChange) {
+    if(busy || r.reviewedAt)return;
+    sending(true);fail('');
+    try {
+      const {reviewedAt}=await api<{reviewedAt:string}>(path+'/changes/'+encodeURIComponent(r.id)+'/review',json({},'PUT'));
+      setHistory(items=>items.map(item=>item.id===r.id?{...item,reviewedAt}:item));
+    }catch(e){fail((e as Error).message);}
+    finally{sending(false);}
+  }
   async function save(enabled:boolean) {
     if(!status || busy)return;
     sending(true);fail('');
@@ -88,9 +97,11 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
         </footer>
       </>}
       {!!history.length && <section><b>最近变化</b>{history.map(r=><details key={r.id}>
-        <summary>{r.day} · {r.mode==='baseline'?'初始名单':r.mode==='correction'?'数据修订':r.changes.length+' 项变化'} · {r.matched} 项入选</summary>
+        <summary>{r.day} · {r.mode==='baseline'?'初始名单':r.mode==='correction'?'数据修订':r.changes.length+' 项变化'} · {r.matched} 项入选{!!r.changes.length&&(r.reviewedAt?' · 已复核':' · 待复核')}</summary>
         <p className="etf-note">持续 {r.stayed} 项 · 缺报保留 {r.held} 项 · 资料不足 {r.unknown} 只</p>
         {r.changes.map((c,i)=><p key={i}>{changeLabels[c.kind]} · {c.name} {c.previous?c.previous+' → ':''}{c.code}</p>)}
+        {!!r.changes.length&&(r.reviewedAt?<small role="status">已复核 · {dateTime(r.reviewedAt)}</small>:
+          <button className="etf-link" type="button" disabled={busy} onClick={()=>void review(r)}><Check size={15}/>标记本次已复核</button>)}
       </details>)}</section>}
     </div>
   </Modal>;

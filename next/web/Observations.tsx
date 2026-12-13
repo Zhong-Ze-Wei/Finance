@@ -19,6 +19,16 @@ function exportFile(data:Observation) {
   ])].map(row=>row.join(',')).join('\r\n');
   saveFile(data,contents,'csv');
 }
+function screenSummary(data:Observation) {
+  const n=(k:string)=>data.totals['screen.'+k]??0;
+  const x=data.screens;
+  return [
+    ...(x?['已保存 '+x.saved+' 套，启用 '+x.active+' 套。其中 '+x.current+' 套已跟上最新快照，'+x.waiting+' 套等待数据，'+x.blocked+' 套需要重新确认渠道。']:[]),
+    '首屏试算 '+n('previews')+' 次，零命中 '+n('empty')+' 次。累计候选中资料不足占 '+pct(n('unknown'),n('eligible'))+'，含重复试算。',
+    '本期发生变化的记录 '+n('changed')+' 份，已手动复核 '+n('reviewed')+' 份。',
+    n('due7d')?'七日内复核率 '+pct(n('reviewed7d'),n('due7d'))+'。本期满七天的 '+n('due7d')+' 份变化记录中，'+n('reviewed7d')+' 份按时复核。':'本期没有满七天的变化记录，暂不计算七日复核率。',
+  ];
+}
 function exportSummary(data:Observation) {
   const n=(key:string)=>data.totals[key]??0;
   const ship=data.snapshot;
@@ -33,6 +43,7 @@ function exportSummary(data:Observation) {
     '市场与筛选',
     ...(ship?['最近市场日 '+ship.day+'，覆盖 '+(ship.venues.SSE.priced+ship.venues.SZSE.priced)+' / '+ship.universe+' 只，'+(ship.complete?'已核对':'部分数据待补')+'。']:[]),
     '市场核对 '+n('market.checks')+' 次，失败 '+n('market.error')+' 次。行情检查 '+n('quoteChecks')+' 次，不可用 '+n('quoteBlocked')+' 次。',
+    ...screenSummary(data),
     '筛选记录 '+n('screen.runs')+' 份，新入选 '+n('screen.entered')+' 项，退出 '+n('screen.left')+' 项，更换代表 '+n('screen.replaced')+' 项，资料不足保留 '+n('screen.held')+' 项。',
     '',
     '内容和服务',
@@ -107,6 +118,7 @@ export default function Observations() {
         <small>{data.refresh?.note}{data.refresh?.phase==='loading' && !!data.refresh.expected?' · '+data.refresh.completed+' / '+data.refresh.expected:''}</small>
       </div>
       <details><summary>市场核对与筛选变化</summary>
+        {screenSummary(data).map(line=><p key={line}>{line}</p>)}
         <p>共核对 {n('market.checks')} 次，完成 {n('market.ready')} 次，部分完成 {n('market.partial')} 次，失败 {n('market.error')} 次。</p>
         <p>筛选记录 {n('screen.runs')} 份，含首次记录 {n('screen.baselines')} 份、同日修订 {n('screen.corrections')} 份。按订阅汇总，同一交易日取最新版本。</p>
         <p>新入选 {n('screen.entered')} 项 · 退出 {n('screen.left')} 项 · 更换代表 {n('screen.replaced')} 项 · 持续入选 {n('screen.retained')} 项 · 恢复可比 {n('screen.restored')} 项 · 离开目录 {n('screen.unlisted')} 项 · 缺数保留 {n('screen.held')} 项。</p>

@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { interactions,type Observation,type HealthDay } from '../shared/observation.ts';
+import { screenStatus } from './discovery/subscriptions.ts';
 import { changeLabels } from '../shared/subscriptions.ts';
 import { dayMs,mainlandTime } from '../shared/mainland-session.ts';
 import type { MarketBook } from './discovery/book.ts';
@@ -160,16 +161,34 @@ export function observation(store:Store,now:Date,days:number,market?:MarketBook)
     "substr(id,1,length(id)-length(json_extract(value,'$.snapshot'))-1) ORDER BY updated_at DESC,rowid DESC) rank "+
     "FROM records WHERE collection='screenChanges' AND json_extract(value,'$.at') BETWEEN ? AND ?) "+
     "SELECT substr(datetime(json_extract(value,'$.at'),'+8 hours'),1,10) AS date,json_extract(value,'$.mode') AS mode,"+
-    "json_extract(value,'$.held') held,json_extract(value,'$.changes') changes FROM latest WHERE rank=1"
-  ).iterate(from,until);
+    "json_extract(value,'$.held') held,json_extract(value,'$.at') calculated,json_extract(value,'$.reviewedAt') reviewed,"+
+    "json_extract(value,'$.changes') changes FROM latest WHERE rank=1"
+  ).iterate(new Date(Date.parse(from)-7*dayMs).toISOString(),until);
   for(const r of changes) {
+    const items=JSON.parse(String(r.changes??'[]'));
+    const startAt=Date.parse(String(r.calculated)), finishAt=startAt+7*dayMs, review=Date.parse(String(r.reviewed));
+    const hasChanges=r.mode!=='baseline' && items.length>0;
+    const reviewed=Number.isFinite(review)&&review>=startAt&&review<=+now;
+    // Assign review opportunities to the day their full seven-day window
+    // expires. Newly published records cannot dilute the completed cohort.
+    if(hasChanges && Number.isFinite(finishAt) && finishAt<=+now){
+      const mature=map.get(mainlandTime(finishAt).date);
+      if(mature){
+        count(mature,'screen.due7d');
+        if(reviewed && review<=finishAt)count(mature,'screen.reviewed7d');
+      }
+    }
     const d=map.get(String(r.date));
     if(!d)continue;
+    if(hasChanges){
+      count(d,'screen.changed');
+      if(reviewed)count(d,'screen.reviewed');
+    }
     count(d,'screen.runs');
     if(r.mode==='baseline'){count(d,'screen.baselines');continue;}
     if(r.mode==='correction')count(d,'screen.corrections');
     count(d,'screen.held',Number(r.held)||0);
-    for(const change of JSON.parse(String(r.changes??'[]')))if(Object.hasOwn(changeLabels,change.kind))count(d,'screen.'+change.kind);
+    for(const change of items)if(Object.hasOwn(changeLabels,change.kind))count(d,'screen.'+change.kind);
   }
   if(market) {
     for(const row of market.db.prepare('SELECT started,finished,state FROM runs WHERE started BETWEEN ? AND ?').iterate(from,until)){
@@ -185,7 +204,18 @@ export function observation(store:Store,now:Date,days:number,market?:MarketBook)
     merge(aggregate,d);
     d.p95=Object.fromEntries(Object.entries(d.latency).map(([k,h])=>[k,summary(h).p95]));
   }
+  const snapshot=market?.info();
+  const screens={saved:0,active:0,blocked:0,waiting:0,current:0};
+  for(const row of store.db.prepare("SELECT id FROM records WHERE collection='screens'").all()){
+    screens.saved++;
+    const status=screenStatus(store,String(row.id));
+    if(!status?.active)continue;
+    screens.active++;
+    if(status.blocked)screens.blocked++;
+    else if(!snapshot?.complete || status.snapshot!==snapshot.id)screens.waiting++;
+    else screens.current++;
+  }
   return {days,through:until,first:first?String(first):null,ui:uiEnabled(store),series:[...map.values()],totals:aggregate.counters,
     latency:Object.fromEntries(Object.entries(aggregate.latency).map(([k,h])=>[k,summary(h)])),
-    snapshot:market?.info(),refresh:market?.status(),sessions:market?.recent(days)??[]};
+    screens,snapshot,refresh:market?.status(),sessions:market?.recent(days)??[]};
 }

@@ -8,7 +8,7 @@ export type Subscription = {
 export type Difference = {kind:ChangeType;code:string;name:string;previous?:string;days?:number};
 export type ScreenChange = {
   id:string;screen:string;day:string;snapshot:string;mode:'baseline'|'compared'|'correction';
-  changes:Difference[]; matched:number;unknown:number;stayed:number;held:number;at:string;
+  changes:Difference[]; reviewedAt?:string; matched:number;unknown:number;stayed:number;held:number;at:string;
 };
 export type SubscriptionView={
   subscription?:Subscription;latest?:ScreenChange;blocked:boolean;note?:string;due?:string;
@@ -19,8 +19,10 @@ export type ScreenStatus = {
   active: boolean;
   blocked: boolean;
   day?: string;
+  snapshot?: string;
   phase?: ScreenChange['mode'];
   changed?: number;
+  reviewed?: boolean;
   matched?: number;
   held?: number;
 };

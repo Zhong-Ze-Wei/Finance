@@ -19,7 +19,8 @@ import {readSpec} from './discovery/spec.ts';
 import {compile} from './discovery/expression.ts';
 import {draftScreen,simpleDraft} from './discovery/draft.ts';
 import {screen,evaluate} from './discovery/screener.ts';
-import {screenTick,deliveryDue,saveSubscription,viewSubscription} from './discovery/subscriptions.ts';
+import {observation} from './observation.ts';
+import {reviewChange,screenTick,deliveryDue,saveSubscription,viewSubscription} from './discovery/subscriptions.ts';
 
 const row=(code:string,amount:number,benchmark='沪深300指数',price=1):DiscoveryRow=>({
   name:'样本'+code,code,category:'broad',venue:code.startsWith('5')?'SSE':'SZSE',available:true,values:{med20:amount,price,dd252:-16,above60:3,fee:.24,rank756:17},
@@ -247,6 +248,41 @@ test('缺报价、旧渠道和重复调度不会误判退出，恢复与有效�
   }finally{s.close();b.close();}
 });
 
+test('变化手动复核按原记录和七日到期日统计，修订不继承旧版的复核',()=>{
+  const {s,b,f}=setup();
+  try{
+    publish(b,7,[row('510300',50)]);screenTick(b,s,at(7));
+    const initial=viewSubscription(s,f.id).latest!;
+    assert.throws(()=>reviewChange(s,f.id,initial.id,at(7)),/没有需要复核/);
+    publish(b,8,[row('510300',400)]);
+    assert.equal(observation(s,at(8),1,b).screens?.waiting,1);
+    screenTick(b,s,at(8));
+    const first=viewSubscription(s,f.id).latest!;
+    assert.equal(observation(s,at(8),1,b).totals['screen.changed'],1);
+    assert.equal(observation(s,at(8),1,b).screens?.current,1);
+    assert.throws(()=>reviewChange(s,'other',first.id,at(8)),/找不到/);
+    assert.throws(()=>reviewChange(s,f.id,first.id,at(7)),/记录时间/);
+    assert.equal(reviewChange(s,f.id,first.id,at(9)).reviewedAt,at(9).toISOString());
+    assert.equal(reviewChange(s,f.id,first.id,at(10)).reviewedAt,at(9).toISOString());
+    assert.equal(observation(s,at(14),7,b).totals['screen.due7d'],undefined);
+    assert.equal(observation(s,at(15),1,b).totals['screen.reviewed7d'],1);
+    publish(b,8,[row('510300',405)]);
+    assert.equal(observation(s,at(9),7,b).screens?.waiting,1);
+    screenTick(b,s,at(9));
+    const second=viewSubscription(s,f.id).latest!;
+    assert.notEqual(second.id,first.id);
+    assert.equal(second.reviewedAt,undefined);
+    reviewChange(s,f.id,second.id,at(17));
+    const view=observation(s,at(17),30,b);
+    assert.equal(view.totals['screen.due7d'],1);
+    assert.equal(view.totals['screen.reviewed7d'],undefined);
+    assert.equal(view.totals['screen.reviewed'],1);
+    assert.equal(view.totals['screen.changed'],1);
+    s.put('channels',{...destination,version:2});
+    assert.equal(observation(s,at(17),30,b).screens?.blocked,1);
+    assert.equal(s.list('events').length,1);
+  }finally{s.close();b.close();}
+});
 test('独立邮箱回执只执行一次，不把本地规则事件当测试',async()=>{
   const {s,b}=setup();
   try{
@@ -303,6 +339,22 @@ test('私有发现 API 对照手配、草稿与保存版本，受限令牌与不
     assert.equal(summary.channelIds,undefined);assert.equal(summary.active,true);
     assert.equal((await a.call('/screens'))[0].tracking,undefined);
     assert.deepEqual(await c.call('/screens?summary=1'),[]);
+    const beforeReview=sub.latest.id;
+    await a.call(path+'/changes/'+encodeURIComponent(beforeReview)+'/review','PUT',{},token,409);
+    const fixture={...sub.latest,id:id+':review',mode:'compared',changes:[{kind:'entered',code:'510300',name:'样本'}]};
+    a.store.put('screenChanges',fixture);
+    const review=path+'/changes/'+encodeURIComponent(fixture.id)+'/review';
+    await c.call(review,'PUT',{},token,404);
+    await a.call(review,'PUT',{},alert,403);
+    await a.call(review,'PUT',{reviewedAt:'2030'},token,422);
+    assert.equal((await a.call(review,'PUT',{})).reviewedAt,at(7).toISOString());
+    assert.equal((await a.call(path+'/changes')).find((v:{id:string})=>v.id===fixture.id).reviewedAt,at(7).toISOString());
+    await a.call('/discovery/preview','POST',{spec:draft.spec,page:2});
+    const samples=(await a.call('/observation?days=7')).totals;
+    assert.equal(samples['screen.previews'],2);
+    assert.equal(samples['screen.eligible'],6);
+    assert.equal(samples['screen.matched'],4);
+    assert.equal(samples['screen.empty'],0);
     await c.call(path+'/changes','GET',undefined,token,404);
     await c.call(path+'/runs','POST',{},token,404);
     await a.call(path,'PATCH',{version:1,name:'改版',spec:draft.spec});

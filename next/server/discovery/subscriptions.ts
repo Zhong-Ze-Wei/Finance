@@ -28,7 +28,8 @@ export function viewSubscription(store:Store,id:string):SubscriptionView {
   const subscription=store.get<Subscription>('screenSubscriptions',id);
   const state=store.get<State>('screenState',id);
   const blocked=!!subscription?.enabled && !activeChannels(store,subscription);
-  return {subscription,latest:state?.latest,blocked,due:state?.due,note:blocked?'渠道已变更或停用，请重新确认收件人。':state?.note};
+  const latest=state?.latest && (store.get<ScreenChange>('screenChanges',state.latest.id)??state.latest);
+  return {subscription,latest,blocked,due:state?.due,note:blocked?'渠道已变更或停用，请重新确认收件人。':state?.note};
 }
 // An opt-in summary for the saved list, without returning any member list,
 // recipient or notification configuration.
@@ -36,11 +37,27 @@ export function screenStatus(store:Store,id:string):ScreenStatus|undefined {
   const sub=store.get<Subscription>('screenSubscriptions',id);
   if(!sub)return;
   const blocked=sub.enabled && !activeChannels(store,sub);
-  const row=store.db.prepare("SELECT json_extract(value,'$.latest.day') day, json_extract(value,'$.latest.mode') phase, "+
+  const row=store.db.prepare("SELECT json_extract(value,'$.latest.id') record,json_extract(value,'$.snapshot') snapshot,json_extract(value,'$.latest.day') day, json_extract(value,'$.latest.mode') phase, "+
     "json_extract(value,'$.latest.matched') matched,json_extract(value,'$.latest.held') held,json_array_length(value,'$.latest.changes') changed "+
     "FROM records WHERE collection='screenState' AND id=?").get(id);
-  return {mode:sub.mode,active:sub.enabled,blocked,...(row&&{day:String(row.day),phase:row.phase as ScreenChange['mode'],
+  const reviewed=!!(row?.changed && store.db.prepare("SELECT 1 FROM records WHERE collection='screenChanges' AND id=? AND json_extract(value,'$.reviewedAt') IS NOT NULL").get(String(row.record)));
+  return {mode:sub.mode,active:sub.enabled,blocked,...(row&&{day:String(row.day),snapshot:String(row.snapshot),reviewed,phase:row.phase as ScreenChange['mode'],
     matched:Number(row.matched),held:Number(row.held),changed:Number(row.changed)})};
+}
+// An explicit acknowledgement belongs to one revision only. Leave the
+// publication order intact so reviewing an old entry cannot replace a newer
+// correction in reports or move it to the front of history.
+export function reviewChange(store:Store,screen:string,record:string,at:Date) {
+  return store.transaction(()=>{
+    const saved=store.get<ScreenChange>('screenChanges',record);
+    if(!saved || saved.screen!==screen)throw new AppError('找不到该筛选的变化记录',404);
+    if(saved.mode==='baseline'||!saved.changes.length)throw new AppError('这条记录没有需要复核的变化',409);
+    if(saved.reviewedAt)return {reviewedAt:saved.reviewedAt};
+    const reviewedAt=at.toISOString();
+    if(reviewedAt<saved.at)throw new AppError('记录时间尚未到达，请稍后重试',409);
+    store.db.prepare("UPDATE records SET value=json_set(value,'$.reviewedAt',?) WHERE collection='screenChanges' AND id=?").run(reviewedAt,record);
+    return {reviewedAt};
+  });
 }
 export function saveSubscription(store:Store,s:SavedScreen,input:unknown,now:Date) {
   const data=object(input,['version','screenVersion','enabled','mode','channelIds','changes','afterDays','hour','quiet','versions']);

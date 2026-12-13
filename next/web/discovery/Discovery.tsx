@@ -25,6 +25,7 @@ function StatusLine({tracking:t}:{tracking?:ScreenStatus}) {
   return <small className="etf-status-line" data-blocked={t.blocked || undefined}>
     {t.blocked?'重新确认收件人':!t.active?'已暂停':deliveryModes[t.mode]}
     {t.day?' · '+t.day+' · '+stats+' · '+t.matched+' 项入选':t.active?' · 等待收盘':''}
+    {!!t.changed && (t.reviewed?' · 已复核':' · 待复核')}
     {!!t.held && ' · 缺报保留 '+t.held+' 项'}
   </small>;
 }
