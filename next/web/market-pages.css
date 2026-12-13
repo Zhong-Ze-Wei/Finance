@@ -579,3 +579,5 @@ html:has(.workspace--market):has(.modal--chart-targets, .modal--market-options, 
   .modal--fund .market-chart__readout-actions .market-chart__pin {font-size:0;}
   .market-chart__readout:has(.market-chart__pin) .market-chart__study {font-size:0!important;gap:0;}
 }
+
+.market-preview-badge {padding:6px 12px;text-align:center;color:var(--accent);background:var(--accent-soft);font-size:12px;line-height:1.5;}

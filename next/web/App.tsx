@@ -839,6 +839,7 @@ export default function App() {
         <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}><Settings2 size={18}/></button>
       </div>
     </header>
+    {dashboard.previewDay&&<div className="market-preview-badge" role="status">本机预览 · {dashboard.previewDay} 收盘 · 独立数据，不会发信</div>}
     {discover && !dashboard.settings.demoMode
       ? <DeferredPanelBoundary><Suspense fallback={<Loading text="正在打开发现…"/>}><Discovery key={dashboard.viewer?.id ?? 'owner'} dashboard={dashboard}
         onAdded={savePosition} onOpen={position=>{location.hash='asset-board';setDiscover(false);openAddedAsset(position);}}
