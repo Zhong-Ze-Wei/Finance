@@ -231,6 +231,18 @@ try {
         await find('.etf-status-line').filter({hasText:'初始名单'}).waitFor();
         await btn('查看变化').waitFor();
         await screen('saved');
+        // Fixture for acknowledgement only. Real memberships and price
+        // packets remain untouched, and the tenant is discarded after QA.
+        const base=store.list('screenChanges')[0];
+        const change={...base,id:base.screen+':test:review',mode:'compared',at:new Date().toISOString(),
+          changes:[{kind:'entered',code:'510300',name:'隔离示例'}]};
+        store.put('screenChanges',change);
+        await btn('查看变化').click();
+        await find('.etf-sub summary').filter({hasText:'待复核'}).click();
+        await btn('标记本次已复核').click();
+        await find('.etf-sub summary').filter({hasText:'已复核'}).waitFor();
+        assert.ok(store.get('screenChanges',change.id).reviewedAt);
+        assert.ok(!store.get('screenChanges',base.id).reviewedAt);
         await exitDialog();
         assert.equal(store.list('deliveries').length,0);
       }
@@ -261,11 +273,12 @@ try {
         const text=(await import('node:fs')).readFileSync(await file.path(),'utf8');
         assert.equal(text.split('\r\n').length,31);
         assert.ok(!text.includes(token)&&!text.includes('510300'));
-        assert.ok(text.includes('http.p95_max_ms'));
+        assert.ok(text.includes('http.p95_max_ms')&&text.includes('screen.previews')&&text.includes('screen.reviewed'));
         const report=page.waitForEvent('download');
         await btn('下载运行摘要').click();
         const contents=(await import('node:fs')).readFileSync(await (await report).path(),'utf8');
-        assert.ok(contents.includes('市场与筛选')&&!contents.includes('本地隔离验收')&&!contents.includes(token));
+        assert.ok(contents.includes('市场与筛选')&&contents.includes('已手动复核 1 份')&&
+          !contents.includes('本地隔离验收')&&!contents.includes('隔离示例')&&!contents.includes(token));
         await exitDialog();
       }
       if(width===1440){
