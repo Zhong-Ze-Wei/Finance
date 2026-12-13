@@ -45,6 +45,8 @@ export class MarketBook {
   db:DatabaseSync;
   private cached?:Snapshot;
   private frames=new Map<string,FactorFrame>();
+  private readPacket:ReturnType<DatabaseSync['prepare']>;
+  private writePacket:ReturnType<DatabaseSync['prepare']>;
   constructor(file=':memory:') {
     if(file!==':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
     this.db=new DatabaseSync(file);
@@ -56,6 +58,8 @@ export class MarketBook {
     'CREATE TABLE IF NOT EXISTS archive(id TEXT PRIMARY KEY, data BLOB NOT NULL, complete INTEGER NOT NULL);'+
     'CREATE INDEX IF NOT EXISTS snap_order ON snapshots(day DESC,revision DESC);'+
     'CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, started TEXT NOT NULL, finished TEXT, state TEXT, summary TEXT);');
+    this.readPacket=this.db.prepare('SELECT data FROM packets WHERE id=?');
+    this.writePacket=this.db.prepare('INSERT OR REPLACE INTO packets VALUES(?,?,?,?,?,?)');
     if(file!==':memory:') chmodSync(file,0o600);
     applyYears(this.get<CalendarYear[]>('calendar') ?? []);
   }
@@ -97,14 +101,13 @@ export class MarketBook {
     return row?unpack<Directory>(row.data):undefined;
   }
   packet(id:string) {
-    const row=this.db.prepare('SELECT data FROM packets WHERE id=?').get(id);
+    const row=this.readPacket.get(id);
     return row?unpack<Packet>(row.data):{id} as Packet;
   }
   save(p:Packet) {
     if(!/^(?:sh|sz)\d{6}$/.test(p.id)) throw new Error('无效行情标识');
     const end=(k:Field)=> (k==='history'||k==='adjusted'?p[k]?.value.rows.at(-1)?.day:p[k]?.received) || '';
-    this.db.prepare('INSERT OR REPLACE INTO packets VALUES(?,?,?,?,?,?)')
-      .run(p.id,end('history'),end('adjusted'),end('profile'),end('actions'),pack(p));
+    this.writePacket.run(p.id,end('history'),end('adjusted'),end('profile'),end('actions'),pack(p));
   }
   inventory() {
     const rows=this.db.prepare('SELECT id, raw, adj, profile, actions FROM packets').all() as unknown as Inventory[];
@@ -185,7 +188,9 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
   const benchmarks=new Map<string,Daily[]>();
   for(const id of benchmarkIds) {
     const list=book.packet(id).history?.value.rows.filter(r=>r.day<=day);
-    if(list?.length) benchmarks.set(id,aligned(list,calendar));
+    // The longest benchmark input is 252 closes. Release full OHLC histories
+    // before traversing the directory on memory-constrained hosts.
+    if(list?.length) benchmarks.set(id,aligned(list,calendar).slice(-252));
   }
   const shares=calendar.length>=6 ? book.directory(calendar.at(-6))?.funds : undefined;
   const priorShares=new Map((shares??[]).filter(x=>x.shares).map(x=>[x.code,x.shares!]));

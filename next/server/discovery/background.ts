@@ -3,6 +3,9 @@ import { MarketBook } from './book.ts';
 import { refreshBook,slotAt } from './update.ts';
 import { applyYears,type CalendarYear } from './calendar.ts';
 
+// Leave space for request handling, delivery, SQLite and decompression on
+// the small shared service host. These are V8 heap limits, not an RSS cap.
+export const marketWorkerLimits={maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:12};
 if(parentPort && workerData?.job==='market-close') {
   const book=new MarketBook(workerData.file);
   const controller=new AbortController();
@@ -21,7 +24,7 @@ export function marketWorker(file:string,book:MarketBook,enabled:boolean) {
     last=slot;book.set('lastSlot',slot);
     try {
       child=new Worker(new URL('./background.ts',import.meta.url),{
-        execArgv:[],workerData:{file,job:'market-close'},resourceLimits:{maxOldGenerationSizeMb:124},
+        execArgv:[],workerData:{file,job:'market-close'},resourceLimits:marketWorkerLimits,
       });
       child.once('error',()=>console.error('[market-close] refresh interrupted'));
       child.once('exit',()=>{
