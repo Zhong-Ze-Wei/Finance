@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
+import { MarketBook } from './discovery/book.ts';
+import { marketWorker } from './discovery/background.ts';
 import { Store } from './store.ts';
 import { AIPING_BASE } from './ai.ts';
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from './domain.ts';
@@ -35,7 +37,10 @@ if (process.env.DEMO_MODE !== undefined && process.env.DEMO_MODE !== '') {
     throw new Error('启动模式与现有数据库不一致：正式运行请使用独立真实 DATA_DIR；演示请使用 --demo 和独立演示库。原数据库未清空或切换。');
   }
 }
-const services = createApplication({store, dataDir, token, alertApiToken: process.env.ALERT_API_TOKEN, loginPasswordHash: process.env.LOGIN_PASSWORD_HASH, publicBasePath: process.env.PUBLIC_BASE_PATH, allowPrivateWebhooks: process.env.ALLOW_PRIVATE_WEBHOOKS === 'true'});
+const marketFile=resolve(dataDir,'market.sqlite');
+const market = new MarketBook(marketFile);
+const closing = marketWorker(marketFile,market,!getSettings(store).demoMode && process.env.FINANCE_MARKET_AUTO!=='false');
+const services = createApplication({store, market, dataDir, token, alertApiToken: process.env.ALERT_API_TOKEN, loginPasswordHash: process.env.LOGIN_PASSWORD_HASH, publicBasePath: process.env.PUBLIC_BASE_PATH, allowPrivateWebhooks: process.env.ALLOW_PRIVATE_WEBHOOKS === 'true'});
 const managedEnabled=process.env.FINANCE_ACCOUNTS==='true';
 if(managedEnabled && (!token || getSettings(store).demoMode)){
   store.close();
@@ -46,6 +51,7 @@ const worker=createWorkspaceWorker(store,services);
 function pulse(){
   worker.pulse();
   managed?.pulse();
+  closing.pulse();
 }
 const server=(managed?.app??services.app).listen(port,host,()=>{
   const address=server.address();
@@ -63,11 +69,12 @@ async function stop(){
   clearInterval(interval);
   const closed=new Promise<void>(resolve=>server.close(()=>resolve()));
   await Promise.race([
-    Promise.allSettled([closed,worker.drain(),managed?.drain()]),
+    Promise.allSettled([closed,worker.drain(),managed?.drain(),closing.stop()]),
     new Promise(resolve=>setTimeout(resolve,25000)),
   ]);
   worker.release();
   managed?.close();
+  market.close();
   store.close();
   process.exit(0);
 }

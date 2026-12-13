@@ -19,7 +19,7 @@ export function createManagedWorkspaces(dataDir: string, owner: ReturnType<typeo
     const store=new Store(resolve(dataDir,'workspaces',id,'observer.sqlite'));
     try{
       const active=()=>registry.active(id);
-      const services=createApplication({store,memberId:id,publicBasePath,canDeliver:active});
+      const services=createApplication({store,market:owner.market,memberId:id,publicBasePath,canDeliver:active});
       const runtime={store,services,worker:createWorkspaceWorker(store,services,active)};
       workspaces.set(id,runtime);
       return runtime;

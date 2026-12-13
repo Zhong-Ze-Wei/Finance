@@ -51,7 +51,9 @@ import { alertEventPrefix, allowsAlertRequest } from './alert-scope.ts';
 import { checkMemberChannel, checkMemberSettings, memberNewsOrigins } from './member-policy.ts';
 import { packChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
 
-type Options = { serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
+import type { MarketBook } from './discovery/book.ts';
+
+type Options = { market?:MarketBook; serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const equal = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const gzipAsync = promisify(gzip);
@@ -110,7 +112,7 @@ function validateSettings(input: Record<string, any>, old: AppSettings): AppSett
   return { pollSeconds: settings.pollSeconds, staleAfterMinutes: settings.staleAfterMinutes, demoMode: settings.demoMode, ai: { enabled: settings.ai.enabled, protocol: settings.ai.protocol, baseUrl: settings.ai.baseUrl.trim(), apiKey: settings.ai.apiKey, model: settings.ai.model.trim(), timeoutMs: settings.ai.timeoutMs, dailyLimit: settings.ai.dailyLimit, officialOnly:Boolean(settings.ai.officialOnly) }, news: { enabled: settings.news.enabled, autoAnalyze: settings.news.autoAnalyze, intervalMinutes: settings.news.intervalMinutes, maxItems: settings.news.maxItems, doubleScore: settings.news.doubleScore, feeds: settings.news.feeds }, reportHour: settings.reportHour, reportEnabled: settings.reportEnabled, reportFrequency: settings.reportFrequency ?? 'daily', reportChannelIds: [...new Set(settings.reportChannelIds)], timezone: settings.timezone };
 }
 export function createApplication(options: Options) {
-  const { store } = options;
+  const { store,market } = options;
   const serverAiKey = options.memberId ? undefined : options.serverAiKey ?? process.env.AIPING_API_KEY?.trim();
   const effectiveAi = () => runtimeAiSettings(getSettings(store).ai, serverAiKey);
   const safeSettings = (settings:AppSettings) => publicSettings(settings,serverAiKey);
@@ -229,6 +231,10 @@ export function createApplication(options: Options) {
     if (!authenticated(req)) return res.status(401).json({ error: '请登录后继续', code: 'UNAUTHORIZED' });
     if (options.memberId && /^\/demo(?:\/|$)/i.test(req.path)) return res.status(403).json({error:'私有工作区读取真实行情。',code:'MEMBER_PROVIDER'});
     next();
+  });
+  app.get('/api/v1/market/status', (_req,res)=>{
+    res.json({snapshot:market?.info() ?? null,refresh:market?.status() ?? null,
+      sessions:market?.recent(24) ?? [],...(!options.memberId && {runs:market?.runSummary() ?? []})});
   });
   const safeChannels = () => { const issues=channelDeliveryIssues(store); return store.list<Channel>('channels').map(channel=>({...redactChannel(channel),deliveryIssues:issues.get(channel.id)||0})); };
   function checkedChannels(ids: string[]) { for (const id of ids) if (!store.get('channels', id)) throw new AppError('通知渠道不存在'); }
@@ -1050,5 +1056,5 @@ export function createApplication(options: Options) {
     res.status(failure.status).json({ error: failure.message, code: failure.code });
   });
   const waitForRequests = () => Promise.allSettled(pendingRequests);
-  return { app, engine, news, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
+  return { app, engine, news, market, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
 }

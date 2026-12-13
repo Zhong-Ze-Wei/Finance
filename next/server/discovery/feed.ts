@@ -27,7 +27,7 @@ export async function fetchField(id: string, field: Field, options:MarketLoadOpt
 export async function syncFields(
   ids: string[], needs: (id:string,field:Field)=>boolean,
   save: (id:string,field:Field,row:FileRow<History | Profile | Actions>)=>void,
-  options: MarketLoadOptions & { delayMs?: number; fail?: (id:string,field:Field,reason:string)=>void } = {},
+  options: MarketLoadOptions & { load?: typeof fetchField; delayMs?: number; fail?: (id:string,field:Field,reason:string)=>void } = {},
 ) {
   const result = {ok:0,failed:0,paused:0};
   async function scan(fields: Field[]) {
@@ -41,7 +41,7 @@ export async function syncFields(
       next = Date.now()+(options.delayMs ?? 1200);
       let row;
       try {
-        row = await fetchField(id,field,options);
+        row = await (options.load ?? fetchField)(id,field,options);
         errors = 0;
       } catch (error) {
         options.signal?.throwIfAborted();

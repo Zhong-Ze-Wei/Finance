@@ -14,7 +14,7 @@ export type Profile = {
 };
 export type Daily = { day: string; open: number; high: number; low: number; close: number; amount: number; volume: number };
 export type Actions = ReturnType<typeof parseFundActions>;
-export type History = { name: string; rows: Daily[]; rejected: number; total: number };
+export type History = { name: string; rows: Daily[]; rejected: number; total: number; source?:'eastmoney'|'sohu'|'tencent' };
 export type MarketLoadOptions = { fetchImpl?: typeof fetch; signal?: AbortSignal; now?: Date };
 const sseSite = 'https://www.sse.com.cn/';
 const szseSite = 'https://www.szse.cn/';
@@ -44,7 +44,7 @@ export class DataError extends Error {
   readonly status: number;
   constructor(status: number) { super('数据源暂不可用 (' + status + ')'); this.status = status; }
 }
-async function read(url: string, referer: string, o: MarketLoadOptions, maxBytes = 2_500_000) {
+export async function readPublicData(url: string, referer: string, o: MarketLoadOptions, maxBytes = 2_500_000) {
   const timeout = AbortSignal.timeout(15000);
   const res = await (o.fetchImpl ?? fetch)(url, {
     headers: { 'User-Agent':'HoldingsObserver/1.0', Referer: referer, Accept:'*/*' },
@@ -93,14 +93,14 @@ export function parseHistory(input: string, id: string, cutoff: string): History
     rows.push(row);
   }
   if (!rows.length) throw new Error('暂时没有有效的已收盘日线');
-  return {name:String(data.name).trim().slice(0,80),rows,rejected,total:data.dktotal};
+  return {name:String(data.name).trim().slice(0,80),rows,rejected,total:data.dktotal,source:'eastmoney'};
 }
 export async function loadHistory(id: string, o: MarketLoadOptions = {}, from = '', adjusted = false) {
   if (from && !validDay(from)) throw new Error('日期无效');
   const url = 'https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' + cnKey(id) +
     '&klt=101&fqt=' + (adjusted ? 1 : 0) + '&beg=' + (from.replaceAll('-','') || '0') +
     '&end=20500101&lmt=10000&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61';
-  return parseHistory((await read(url,quoteSite,o)).toString(),id,closedCutoff(o.now ?? new Date()));
+  return parseHistory((await readPublicData(url,quoteSite,o)).toString(),id,closedCutoff(o.now ?? new Date()));
 }
 export function parseFundList(s: string) {
   const rows = JSON.parse(s.trim().replace(/^var\s+r\s*=\s*/,'').replace(/;$/,'')) as unknown;
@@ -114,7 +114,7 @@ export function parseFundList(s: string) {
   return map;
 }
 export async function loadFundList(o: MarketLoadOptions = {}) {
-  const map = parseFundList((await read(fundSite + 'js/fundcode_search.js',fundSite,o,9_000_000)).toString());
+  const map = parseFundList((await readPublicData(fundSite + 'js/fundcode_search.js',fundSite,o,9_000_000)).toString());
   if (map.size < 900) throw new Error('基金类别目录不全');
   return map;
 }
@@ -133,7 +133,7 @@ export async function loadShanghai(day:string,o:MarketLoadOptions = {}) {
   if (!validDay(day)) throw new Error('目录日期无效');
   const url = 'https://query.sse.com.cn/commonQuery.do?isPagination=true&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=' +
     day + '&pageHelp.pageSize=2000&pageHelp.pageNo=1';
-  return parseShanghai((await read(url,sseSite,o)).toString(),day);
+  return parseShanghai((await readPublicData(url,sseSite,o)).toString(),day);
 }
 
 // The exchange publishes inline strings. Extract only the bounded first worksheet
@@ -171,9 +171,9 @@ export function parseShenzhen(file: Buffer, day: string): Listing[] {
 }
 export async function loadShenzhen(o:MarketLoadOptions = {}) {
   const prefix = szseSite+'api/report/ShowReport';
-  const check = JSON.parse((await read(prefix+'/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&PAGENO=1',szseSite,o)).toString())[0];
+  const check = JSON.parse((await readPublicData(prefix+'/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&PAGENO=1',szseSite,o)).toString())[0];
   if (check.metadata.tabkey !== 'tab1' || !validDay(check.metadata.subname)) throw new Error('深市目录缺少日期');
-  const list = parseShenzhen(await read(prefix+'?SHOWTYPE=xlsx&CATALOGID=1945&TABKEY=tab1',szseSite,o),check.metadata.subname);
+  const list = parseShenzhen(await readPublicData(prefix+'?SHOWTYPE=xlsx&CATALOGID=1945&TABKEY=tab1',szseSite,o),check.metadata.subname);
   if (list.length!==+check.metadata.recordcount || !check.data.every((r:{sys_key:string},i:number)=>r.sys_key.includes(list[i].code))) throw new Error('深交所两份目录不一致');
   return list;
 }
@@ -209,9 +209,30 @@ export function parseProfile(html: string,code: string):Profile {
 }
 export async function loadProfile(code: string,o:MarketLoadOptions = {}) {
   checkCode(code);
-  return parseProfile((await read('https://fundf10.eastmoney.com/jbgk_'+code+'.html',fundSite,o)).toString(),code);
+  return parseProfile((await readPublicData('https://fundf10.eastmoney.com/jbgk_'+code+'.html',fundSite,o)).toString(),code);
 }
 export async function loadActions(code: string,o:MarketLoadOptions = {}) {
   checkCode(code);
-  return parseFundActions((await read('https://fundf10.eastmoney.com/fhsp_'+code+'.html',fundSite,o)).toString(),code);
+  return parseFundActions((await readPublicData('https://fundf10.eastmoney.com/fhsp_'+code+'.html',fundSite,o)).toString(),code);
+}
+
+export function parseCloses(text:string,ids:string[],day:string) {
+  const result=new Map<string,{row:Daily;previous:number}>();
+  for(const m of text.matchAll(/v_((?:sh|sz)\d{6})="([^"]+)"/g)) {
+    if(!ids.includes(m[1])) continue;
+    const values=m[2].split('~');
+    if(values[2]!==m[1].slice(2) || values[30]?.slice(0,8)!==day.replaceAll('-','') ||
+      !/^\d{14}$/.test(values[30]) || +values[30].slice(8,12)<1500) continue;
+    const [price,lots,amount]=values[35]?.split('/') ?? [];
+    const row:Daily={day,open:+values[5],high:+values[33],low:+values[34],close:+values[3],volume:+lots*100,amount:+amount};
+    if(!goodDay(row) || row.close!==+price || !positive(+values[4]) || +lots!==+values[36] || Math.abs(+amount/10000-Number(values[37]))>1) continue;
+    result.set(m[1],{row,previous:+values[4]});
+  }
+  return result;
+}
+export async function loadCloses(ids:string[],day:string,o:MarketLoadOptions={}) {
+  if(!ids.length || ids.length>50 || !validDay(day)) throw new Error('批量收盘参数无效');
+  ids.forEach(cnKey);
+  const bytes=await readPublicData('https://qt.gtimg.cn/q='+ids.join(','),'https://gu.qq.com/',o);
+  return parseCloses(new TextDecoder('gbk').decode(bytes),ids,day);
 }
