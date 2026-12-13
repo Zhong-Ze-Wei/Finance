@@ -1,4 +1,5 @@
 import { goodDay,symbolFor,readPublicData,validDay,type Daily,type History,type MarketLoadOptions,cnKey } from './sources.ts';
+import { benchmarkIds } from './factors.ts';
 import type { Packet } from './feed.ts';
 
 type DailyRow={row:Daily; reference:number};
@@ -55,7 +56,7 @@ export async function secondaryBatch(ids:string[],day:string,options:MarketLoadO
   return parseSecondary(new TextDecoder('gbk').decode(data),ids,day,from,options.now);
 }
 
-const knownIndices=new Set(['sh000001','sz399001','sh000300','sh000905','sh000852','sz399006','sh000016','sh000010','sz399330','sh000688','sh000510','sh000985']);
+const knownIndices=new Set(benchmarkIds);
 export async function indexBatch(ids:string[],day:string,options:MarketLoadOptions={},from='2000-01-01') {
   if(!ids.length || ids.length>2 || !validDay(day)|| !validDay(from)||ids.some(i=>!knownIndices.has(i)))throw new Error('不支持该基准');
   const keys=ids.map(id=>'zs_'+id.slice(2));

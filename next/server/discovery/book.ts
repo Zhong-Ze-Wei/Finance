@@ -141,7 +141,7 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
   const priorShares=new Map((shares??[]).filter(x=>x.shares).map(x=>[x.code,x.shares!]));
   const rows:DiscoveryRow[]=[];
   const venues={SSE:{total:0,priced:0,listed:d.sh},SZSE:{total:0,priced:0,listed:d.sz}};
-  let mapped=0,adjusted=0,actions=0;
+  let mapped=0,adjusted=0,relative=0,actions=0;
   for(const f of d.funds) {
     const p=book.packet(symbolFor(f.code));
     const meta=p.profile?.value;
@@ -152,6 +152,7 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
     if(item.available) venues[f.venue].priced++;
     if(item.comparable) adjusted++;
     if(item.benchmark) mapped++;
+    if(item.values.tracking60!==undefined) relative++;
     if(p.actions && !p.actions.value.incomplete) actions++;
     rows.push(item);
   }
@@ -161,9 +162,9 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
   const coverage=(venues.SSE.priced+venues.SZSE.priced)/universe;
   for(const [venue,x] of Object.entries(venues)) if(!x.total || x.priced/x.total<.995) problems.push(venue+' 价格覆盖不足 99.5%');
   if(adjusted/universe<.995) problems.push('可比价格覆盖不足 99.5%');
-  if(mapped/universe<.98) problems.push('跟踪指数映射不足 98%');
+  if(mapped/universe<.98) problems.push('跟踪指数名称覆盖不足 98%');
   const latest=book.info();
   if(latest && latest.day<day && universe<.95*latest.universe) problems.push('目录数量异常减少');
-  return book.publish({day,universe,coverage,venues,adjusted,mapped,actions,baseDays:calendar.slice(-21),complete:!problems.length,
+  return book.publish({day,universe,coverage,venues,adjusted,mapped,relative,actions,baseDays:calendar.slice(-21),complete:!problems.length,
     problems,calendarFrom:mainlandCalendarRange.from,calendarTo:mainlandCalendarRange.to},rows,now ?? new Date());
 }

@@ -16,10 +16,98 @@ const exact:Record<string,string>={
   '中证1000指数':'sh000852','创业板指数':'sz399006','创业板指':'sz399006','深证成份指数':'sz399001',
   '上证50指数':'sh000016','上证180指数':'sh000010','深证100指数(价格)':'sz399330',
   '上证科创板50成份指数':'sh000688','中证A500指数':'sh000510','中证全指指数':'sh000985',
+  // SZSE directory, 2026-12-11. Join the exact profile benchmark of a listed
+  // member to the exchange index code. Prefer the Shanghai quote for dual codes.
+  '细分有色':'sh000811',
+  '细分机械':'sh000812',
+  '细分化工':'sh000813',
+  '细分食品':'sh000815',
+  '中证国有企业红利指数':'sh000824',
+  '中证中央企业红利指数':'sh000825',
+  '中证央企结构调整指数':'sh000860',
+  '中证央企创新驱动指数':'sh000861',
+  '中证A100指数':'sh000903',
+  '中证800指数':'sh000906',
+  '沪深300金融地产指数':'sh000914',
+  '沪深300成长指数':'sh000918',
+  '中证红利指数':'sh000922',
+  '中证能源指数':'sh000928',
+  '中证主要消费指数':'sh000932',
+  '中证医药卫生指数':'sh000933',
+  '中证金融地产指数':'sh000934',
+  '中证通信服务指数':'sh000936',
+  '中证内地新能源主题指数':'sh000941',
+  '中证内地地产主题指数':'sh000948',
+  '中证农业主题指数':'sh000949',
+  '中证内地低碳经济主题指数':'sh000977',
+  '中证全指能源指数':'sh000986',
+  '中证全指原材料指数':'sh000987',
+  '中证全指可选消费指数':'sh000989',
+  '中证全指医药卫生指数':'sh000991',
+  '中证全指金融地产指数':'sh000992',
+  '中证全指信息技术指数':'sh000993',
+  '中证全指公用事业指数':'sh000995',
+  '深证成份指数(价格)':'sz399001',
+  '中小企业100指数':'sz399005',
+  '创业板指数(价格)':'sz399006',
+  '深证300价格':'sz399007',
+  '创业板300':'sz399012',
+  '创业板200指数':'sz399019',
+  '创业板综合指数':'sz399102',
+  '创业板软件指数':'sz399264',
+  '创业板新能源指数':'sz399266',
+  '创业板医药卫生指数':'sz399275',
+  '创业板科技指数':'sz399276',
+  '深圳物联网50指数':'sz399285',
+  '国证创业板中盘精选88指数':'sz399291',
+  '创业板大盘指数':'sz399293',
+  '创业板低波价值指数':'sz399295',
+  '创业板动量成长指数':'sz399296',
+  '国证2000指数':'sz399303',
+  '深证红利指数':'sz399324',
+  '深证成长40指数':'sz399326',
+  '深证300价值指数':'sz399348',
+  '国证在线消费指数':'sz399361',
+  '国证民企领先100指数':'sz399362',
+  '国证粮食产业指数':'sz399365',
+  '国证大盘成长指数':'sz399372',
+  '国证大盘价值指数':'sz399373',
+  '国证ESG300指数':'sz399378',
+  '国证通信指数':'sz399389',
+  '国证有色金属行业指数':'sz399395',
+  '国证食品饮料行业指数':'sz399396',
+  '国证交通运输行业指数':'sz399433',
+  '国证证券龙头指数':'sz399437',
+  '国证绿色电力指数':'sz399438',
+  '国证石油天然气指数':'sz399439',
+  '国证生物医药指数':'sz399441',
+  '央视财经50指数':'sz399550',
+  '深证电子信息传媒产业50指数':'sz399610',
+  '中小创业企业400指数':'sz399624',
+  '创业板成长指数':'sz399667',
+  '创业板50指数':'sz399673',
+  '深证基本面60指数':'sz399701',
+  '深证基本面120指数':'sz399702',
+  '深证主板50指数':'sz399750',
+  '中证新能源指数':'sz399808',
+  '深证50指数':'sz399850',
+  '中证800地产指数':'sz399965',
+  '中证传媒指数':'sz399971',
+  '中证全指证券公司指数':'sz399975',
+  '中证新能源汽车指数':'sz399976',
+  '中证银行指数':'sz399986',
+  '中证医疗指数':'sz399989',
+  '中证信息安全主题指数':'sz399994',
 };
 export const benchmarkIds = [...new Set(Object.values(exact))];
 export function benchmarkId(benchmark?:string) {
   return benchmark && Object.hasOwn(exact,benchmark) ? exact[benchmark] : undefined;
+}
+// Mainland CSI benchmarks 300/500/A100 can be quoted under dual codes.
+export function matchesListing(expected:string|undefined,listed:string|undefined) {
+  if(!expected||!listed||expected.slice(2)===listed)return true;
+  return (expected==='sh000300' && listed==='399300') || (expected==='sh000905' && listed==='399905') ||
+    (expected==='sh000903' && listed==='399903');
 }
 function sum(a:number[]) { return a.reduce((x,y)=>x+y,0); }
 function median(prices:number[]) {
@@ -137,7 +225,9 @@ export function aligned(rows:Daily[],calendar:string[],suspended?:Set<string>) {
 export function product(f:Listing,p:Packet,b:Basis): DiscoveryRow {
   const meta=p.profile?.value;
   const benchmark=meta?.benchmark;
-  const indexId=benchmarkId(benchmark);
+  const expected=benchmarkId(benchmark);
+  const listed=f.indexCode?.match(/^(\d{6})(?:\s|$)/)?.[1];
+  const indexId=matchesListing(expected,listed)?expected:undefined;
   const history=p.history?.value.rows.filter(r=>r.day<=b.day && (!meta?.established || r.day>=meta.established)) ?? [];
   const last=history.at(-1);
   const available=last?.day===b.day;
@@ -156,6 +246,7 @@ export function product(f:Listing,p:Packet,b:Basis): DiscoveryRow {
   v.fee=meta?.fee;
   if(meta?.aumDay && meta.aumDay<=b.day) v.aum=meta.aum;
   if(!benchmark) row.issues.push('未确认跟踪指数，单独展示');
+  if(expected&&!indexId) row.issues.push('指数代码与目录不符，暂停相对比较');
   if(!p.actions || p.actions.value.incomplete) row.issues.push('分红拆分资料不全');
   if(f.shareDay===b.day && f.shares) {
     v.shares=f.shares/1e8;

@@ -12,7 +12,7 @@ import {createApplication} from './app.ts';
 import {createDeliveryService} from './notifications.ts';
 import {parseHistory,parseCloses,parseShanghai} from './discovery/sources.ts';
 import {parseSecondary} from './discovery/secondary.ts';
-import {priceFactors,aligned} from './discovery/factors.ts';
+import {priceFactors,aligned,benchmarkId,matchesListing} from './discovery/factors.ts';
 import {mergeHistory,slotAt} from './discovery/update.ts';
 import {calendarConflicts} from './discovery/calendar.ts';
 import {readSpec} from './discovery/spec.ts';
@@ -73,6 +73,15 @@ test('备用日线按前收参考校正份额折算，保留原价，不凭空�
   assert.equal(result.history?.value.rows[0].close,2);
   assert.equal(result.adjusted?.value.rows[0].close,1);
   assert.equal(result.actions,undefined);
+});
+test('相对指数比较只接受核对过的准确名称和对应代码，保留双市场代码',()=>{
+  assert.equal(benchmarkId('创业板指数(价格)'),'sz399006');
+  assert.equal(benchmarkId('中证银行指数'),'sz399986');
+  assert.equal(benchmarkId('沪深300增强'),undefined);
+  assert.equal(benchmarkId('constructor'),undefined);
+  assert.equal(matchesListing('sh000300','399300'),true);
+  assert.equal(matchesListing('sh000300','399905'),false);
+  assert.equal(matchesListing('sh000903','399903'),true);
 });
 test('长期、趋势、回归因子不使用未来值，短历史保持未知',()=>{
   const flat=Array(2520).fill(10);

@@ -72,7 +72,7 @@ export default function Observations() {
       <div className="observe__market"><div><strong>沪深 ETF 收盘快照</strong>
         <span>{snapshot ? snapshot.day+' · 第 '+snapshot.revision+' 版':'正在等第一份快照'}</span></div>
         {snapshot && <><b>{snapshot.venues.SSE.priced+snapshot.venues.SZSE.priced} / {snapshot.universe} 只 · 覆盖 {pct(snapshot.coverage,1)}</b>
-          <small>{snapshot.adjusted} 可比价格 · {snapshot.mapped} 指数映射 · {snapshot.actions} 行动档案通过校验</small>
+          <small>{snapshot.adjusted} 可比价格 · {snapshot.mapped} 跟踪指数名称 · {snapshot.relative??'—'} 可比较 60 日指数表现 · {snapshot.actions} 分红折算档案通过校验</small>
           {snapshot.problems.length>0 && <small>变化通知暂缓 · {snapshot.problems.join('，')}</small>}</>}
         <small>{data.refresh?.note}{data.refresh?.phase==='loading' && !!data.refresh.expected?' · '+data.refresh.completed+' / '+data.refresh.expected:''}</small>
       </div>

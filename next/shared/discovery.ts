@@ -68,7 +68,7 @@ export type DiscoveryRow = {
 export type MarketInfo = {
   id:string; day:string; publishedAt:string; revision:number; universe:number; coverage:number;
   venues:Record<Venue,{total:number;priced:number;listed:number}>; complete:boolean;
-  adjusted:number; mapped:number; actions:number; calendarFrom:string; calendarTo:string;
+  adjusted:number; mapped:number; relative?:number; actions:number; calendarFrom:string; calendarTo:string;
   baseDays:string[]; problems:string[];
 };
 export type Snapshot = { info:MarketInfo; rows:DiscoveryRow[] };

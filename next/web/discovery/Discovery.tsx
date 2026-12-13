@@ -193,7 +193,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     {detail && result && <ProductDetail initial={detail} snapshot={result.info.id} controls={controls} run={result.runId} close={()=>view(undefined)}/>}
     {dialog==='filters' && <Modal title="筛选" onClose={()=>show(undefined)} className="modal--filter">{filters}<button className="button button--primary" onClick={()=>show(undefined)}>查看 {result?.total??''} 项结果</button></Modal>}
     {dialog==='history' && <Modal title="收盘快照" subtitle="按当时已经计算并发布的数据重新筛选" onClose={()=>show(undefined)} variant="center">
-      {info && <p>{info.adjusted} 只具有可比价格 · {info.mapped} 只已确认指数。{info.problems.join('，')}</p>}
+      {info && <p>{info.adjusted} 只具有可比价格 · {info.mapped} 只已知跟踪指数名称 · {info.relative??'—'} 只可与指数比较近 60 日表现。{info.problems.join('，')}</p>}
       <div className="etf-list">{catalog?.sessions.map((s,i)=><button key={s.id} onClick={()=>{selectSnapshot(i===0?'':s.id);setPage(1);show(undefined);}}>
         <b>{s.day} · v{s.revision} {i===0?'最新':''}</b><small>{dateTime(s.publishedAt)} 发布 · {s.complete?'已核对':'部分覆盖'}</small></button>)}</div>
     </Modal>}
