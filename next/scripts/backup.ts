@@ -68,7 +68,12 @@ if(!argument || (all?!target:target!==undefined) || extra.length){
           }
         }
       }
-      console.log(JSON.stringify({ok:true,path:destination,consistentSnapshot:true,workspaces}));
+      // Public closes and the original publication order are needed to
+      // replay saved filters. Take one shared copy after the private stores.
+      const marketFile=resolve(data,'market.sqlite');
+      const market=await exists(marketFile);
+      if(market)await snapshot(marketFile,resolve(destination,'market.sqlite'));
+      console.log(JSON.stringify({ok:true,path:destination,consistentSnapshot:true,workspaces,market}));
     }
   }catch(error){
     console.error(`备份失败：${(error as NodeJS.ErrnoException).code==='EEXIST'?'目标文件已存在，未覆盖':error instanceof Error?error.message:String(error)}`);

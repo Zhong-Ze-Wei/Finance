@@ -1034,7 +1034,7 @@ export function createApplication(options: Options) {
   app.post('/api/v1/imports/legacy', (req, res) => res.json(importLegacy(store, req.body)));
   app.get('/api/v1/export', (_req, res) => {
     res.attachment(`holdings-observer-${now().toISOString().slice(0, 10)}.json`);
-    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
+    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), screens:store.list('screens'), screenVersions:store.list('screenVersions'), screenSubscriptions:store.list('screenSubscriptions'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
   });
   app.get('/api/v1/openapi.json', (_req, res) => res.json({
     openapi: '3.1.0',
