@@ -6,7 +6,7 @@ import {Modal} from './Modal.tsx';
 import {track} from './usage.ts';
 import './interval-desk.css';
 
-const captions={news:'报道',move:'价格',alert:'提醒',screen:'筛选',action:'分红折算'} as const;
+const captions={news:'报道',move:'价格',alert:'提醒',screen:'筛选',action:'基金事件'} as const;
 const suggestions=['这段行情分成几个阶段？','波动较大的日子有什么报道？','哪些变化可能来自分红或折算？'];
 function Summary({prices:p}:{prices:NonNullable<SpanReport['prices']>}) {
   const v=p.series.map(v=>v.close),lo=Math.min(...v),hi=Math.max(...v);

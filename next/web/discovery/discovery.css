@@ -161,3 +161,5 @@
 .etf-sub details {border-top:1px solid var(--border);padding-block:12px;font-size:13px;line-height:1.8;}
 .etf-sub section {display:grid;gap:8px;}
 .etf-active-screen button:disabled {opacity:.5;cursor:not-allowed;}
+.etf-diagnostics>div.etf-missing {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px 16px;padding:5px;}
+.etf-missing .etf-link {white-space:normal;text-align:left;}

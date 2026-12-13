@@ -29,7 +29,7 @@ export type Candidate = DiscoveryRow & {custom?:Record<string,number>};
 export type MatchGroup={key:string;representative:Candidate;count:number;related:number;also:Candidate[]};
 export type ScreenResult={
   runId:string;info:MarketInfo;matched:number;unknown:number;eligible:number;total:number;page:number;size:number;
-  groups:MatchGroup[];steps:{name:string;matched:number;unknown:number}[];spec:ScreenSpec;warnings:string[];
+  incomplete?:Candidate[];groups:MatchGroup[];steps:{name:string;matched:number;unknown:number}[];spec:ScreenSpec;warnings:string[];
 };
 export type Explanation={code:string;available:boolean;included:boolean;result:boolean|null;unknown:string[];checks:{label:string;value:number|null;result:boolean|null}[]};
 export type SavedScreen={id:string;name:string;spec:ScreenSpec;version:number;createdAt:string;updatedAt:string};

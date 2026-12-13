@@ -63,7 +63,7 @@ export const factorIds = Object.keys(factors) as Factor[];
 export type DiscoveryRow = {
   code:string; name:string; venue:Venue; category:ETFCategory; benchmark?:string; indexId?:string;
   manager?:string; aumDay?:string; first?:string; last?:string; signalSince?:string;
-  issues:string[]; trail:number[]; values:FactorValues; available:boolean; comparable:number;
+  notice?:string; issues:string[]; trail:number[]; values:FactorValues; available:boolean; comparable:number;
 };
 export type MarketInfo = {
   id:string; day:string; publishedAt:string; revision:number; universe:number; coverage:number;

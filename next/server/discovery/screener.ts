@@ -130,9 +130,10 @@ export function screen(book:MarketBook,snapshot:Snapshot,spec:ScreenSpec) {
   const result=[...groups].map(([key,items])=>({
     key,representative:items[0],count:items.length,related:membership.get(rowKey(items[0],true))??1,also:items.slice(1,4),
   }));
+  const incomplete=snapshot.rows.filter(r=>uncertainCodes.has(r.code)).sort((a,b)=>Number(a.available)-Number(b.available)||a.code.localeCompare(b.code)).slice(0,8).map(withExtras);
   function page(runId:string,page:number,size:number):ScreenResult {
     return {runId,spec,info:snapshot.info,total:result.length,eligible,matched:included.size,unknown:uncertainCodes.size,
-      steps,warnings:reasons,page,size,groups:result.slice((page-1)*size,page*size)};
+      incomplete,steps,warnings:reasons,page,size,groups:result.slice((page-1)*size,page*size)};
   }
   function explain(code:string):Explanation | undefined {
     const found=snapshot.rows.find(r=>r.code===code);if(!found)return;

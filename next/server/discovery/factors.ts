@@ -1,3 +1,4 @@
+import { tradingNotice } from './disclosures.ts';
 import type { DiscoveryRow,ETFCategory,FactorValues } from '../../shared/discovery.ts';
 import { knownFundSuspensions } from '../strategy-fund-actions.ts';
 import type { Packet } from './feed.ts';
@@ -144,7 +145,12 @@ export function product(f:Listing,p:Packet,b:Basis): DiscoveryRow {
     manager:meta?.manager || f.manager,category:classify(f.name,benchmark),aumDay:meta?.aumDay,first:history[0]?.day,
     last:last?.day,available,values:{},issues:[],trail:[],comparable:0};
   if (p.adjusted?.value.source==='sohu') row.issues.push('备选行情按除权参考衔接，自 2021 年起');
-  if (!available || !last) {row.issues.push(last?'今日行情未齐':'缺少历史行情');return row;}
+  if (!available || !last) {
+    const halt=tradingNotice(f.code,b.day,last?.day);
+    row.issues.push(halt?halt.day+' 起停牌':last?'今日行情未齐':'缺少历史行情');
+    if(halt)row.notice=halt.url;
+    return row;
+  }
   const v=row.values;
   v.price=last.close;v.amount=last.amount/10000;v.age=history.length;
   v.fee=meta?.fee;

@@ -163,6 +163,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         {result && <details className="etf-diagnostics"><summary>{current?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
           <p>交易所与关键词匹配 {result.eligible} 只。按界面顺序累计筛选，缺少必要指标的产品单列。</p>
           {result.steps.map((s,i)=><div key={i}><span>{s.name}</span><b>{s.matched} 只</b></div>)}
+          {!!result.incomplete?.length && <div className="etf-missing">{result.incomplete.map(row=><button className="etf-link" key={row.code} onClick={()=>view(row)}>
+            {row.name} · {row.available?'查看缺项':row.issues.at(-1)}<ChevronRight size={13}/></button>)}</div>}
           {result.warnings.map(w=><p key={w}>{w}</p>)}
           <p>卡片显示代表 ETF 的价格和涨跌。点「研究」查看依据与同指数产品。</p>
         </details>}

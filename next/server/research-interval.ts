@@ -1,3 +1,4 @@
+import { tradingNotices } from './discovery/disclosures.ts';
 import type { AiClient,Bar,Instrument,NewsItem,Position } from '../shared/contracts.ts';
 import { changeLabels,type ScreenChange } from '../shared/subscriptions.ts';
 import type { Moment,SpanReport } from '../shared/interval.ts';
@@ -83,6 +84,9 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   let suppress=false;
   const excluded=new Set<string>();
   if(isFund) {
+    for(const notice of tradingNotices)if(notice.code===i.priceId.slice(-6) && inside(notice.day)){
+      moments.push({date:notice.day,kind:'action',title:notice.title,url:notice.url,source:'上交所 · '+notice.published+' 公告'});
+    }
     const coverage=fundActionCoverage(i.priceId.slice(-6),packet?.actions?.value??null,raw,to);
     if(coverage.status!=='available')notes.push('分红与折算记录只列已能确认的部分。');
     for(const action of coverage.actions.filter(v=>inside(v.day))) {

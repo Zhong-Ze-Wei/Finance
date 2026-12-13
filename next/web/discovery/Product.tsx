@@ -97,9 +97,10 @@ export function ProductDetail({initial,controls,snapshot,run,close}:{initial:Row
     </>}
     {explain?.checks.length ? <div className="fund-reasons"><h3>{explain.included?'入选依据':'条件核对'}</h3>
       {explain.checks.map((v,i)=><span key={i} data-state={String(v.result)}>{v.result===true?'✓ ':v.result===false?'× ':'? '}{v.label}　<b>{v.value==null?'缺数据':+v.value.toFixed(3)}</b></span>)}</div>:null}
+    {!!explain?.unknown.length && <p className="etf-note">{explain.unknown.filter(v=>!row.issues.includes(v)).join(' · ')}</p>}
     <div className="fund-facts">{(['med20','fee','aum','dd252','rank756','vol60','ret60','tracking60'] as Factor[]).map(k=>
       <div key={k} title={factors[k].help}><small>{factors[k].label}</small><strong>{fieldText(row,k)}</strong>{k==='aum' && row.aumDay && <small>{row.aumDay}</small>}</div>)}</div>
-    {row.issues.length>0 && <p className="etf-note">{row.issues.join(' · ')}</p>}
+    {row.issues.length>0 && <p className="etf-note">{row.issues.join(' · ')} {row.notice&&<a href={row.notice} target="_blank" rel="noreferrer">交易所公告 ↗</a>}</p>}
     {!!detail?.related.length && <><h3>同指数产品 · {detail.related.length+1}</h3><div className="fund-peers">{[row,...detail.related].map(r=>
       <article key={r.code} data-current={r.code===row.code}><button className="fund-peers__title" onClick={()=>setRow(r)}><b>{r.name}</b><small>{r.code} · {r.manager}</small></button>
         <div className="etf-pair"><span>管理＋托管<b>{fieldText(r,'fee')}</b></span><span>成交额中位数<b>{fieldText(r,'med20')}</b></span></div>

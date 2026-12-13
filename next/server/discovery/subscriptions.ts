@@ -15,7 +15,7 @@ type Member={key:string;code:string;name:string;count:number;unknown?:boolean};
 type Baseline={day:string;members:Member[];unknown:string[]};
 type State={
   id:string;specVersion:number;subscription:number;day:string;snapshot:string;members:Member[];
-  unknown:string[];prior?:Baseline;latest:ScreenChange;pending:ScreenChange[];due?:string;note?:string;
+  unknown:string[];uncertainCodes?:string[];prior?:Baseline;latest:ScreenChange;pending:ScreenChange[];due?:string;note?:string;
 };
 function activeChannels(store:Store,row:Subscription) {
   if(row.mode==='record')return true;
@@ -155,14 +155,18 @@ export function runSubscription(book:MarketBook,store:Store,sub:Subscription,at:
     const snap=book.snapshot();
     if(!snap || snap.info.id!==info.id)return;
     const run=screen(book,snap,saved.spec);
-    const unstable=!!saved.spec.top && run.uncertainCodes.size>0;
+    // Compute Top N on rows with the required observations, as preview does.
+    // A newly unavailable, formerly comparable product may change everyone's
+    // rank. Keep the prior membership until its data returns.
+    const priorUnknown=new Set(prev?.uncertainCodes);
+    const unstable=!!saved.spec.top && !!prev && Array.from(run.uncertainCodes).some(code=>!priorUnknown.has(code));
     if(!unstable) {
       const correction=prev?.day===info.day;
       const prior=correction?prev.prior:prev && {day:prev.day,members:prev.members,unknown:prev.unknown};
       const {members,latest,unknown}=compareRun(run,prior,sub,at,new Map(snap.rows.map(r=>[r.code,rowKey(r,saved.spec.group)])));
       if(correction)latest.mode='correction';
       const pending=prev?.pending.filter(p=>p.day!==latest.day) ?? [];
-      state={id:sub.id,specVersion:saved.version,subscription:sub.version,day:info.day,snapshot:info.id,members,latest,unknown,pending,prior,
+      state={id:sub.id,specVersion:saved.version,subscription:sub.version,day:info.day,snapshot:info.id,members,latest,unknown,pending,prior,uncertainCodes:[...run.uncertainCodes],
         due:pending.length?prev?.due:undefined};
       if(prior && (sub.mode==='daily'||sub.mode==='weekly'||latest.changes.some(c=>sub.changes.includes(c.kind)))) {
         state.pending.push(latest);
