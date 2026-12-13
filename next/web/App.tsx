@@ -96,6 +96,7 @@ function rememberedSelection() { try { return localStorage.getItem(workspacePref
 function rememberedDailyRange() {
   try {
     const range = localStorage.getItem(workspacePreference('finance-chart-daily-range'));
+    if (range && ['365', '1096', '1826', '3652'].includes(range)) return '0';
     if (range && ['0', '30', '90', '180'].includes(range)) return range;
   } catch { /* The chart uses its default window when storage is unavailable. */ }
   return '90';

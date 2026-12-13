@@ -31,7 +31,7 @@ export async function apiResponse(path: string, options: RequestInit = {}): Prom
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const workspace = expectedWorkspace();
   if(workspace && !['/auth/login','/auth/activate','/auth/status'].includes(path))headers.set('X-Finance-Workspace',workspace);
-  const startup = path.startsWith('/dashboard?view=workspace&initialChart=') && !options.method
+  const startup = !options.method && (path==='/dashboard?view=workspace' || path.startsWith('/dashboard?view=workspace&initialChart='))
     ? window.takeFinanceDashboard?.(path, workspace, token)
     : undefined;
   const response = await (startup ?? fetch(`${API_BASE}${path}`, { ...options, headers, credentials: 'same-origin' }));

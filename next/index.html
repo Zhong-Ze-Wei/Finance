@@ -17,8 +17,10 @@
           const suffix = workspace && workspace !== 'owner' ? ':' + workspace : '';
           const selection = localStorage.getItem('observer-selected-asset' + suffix) || '';
           const range = localStorage.getItem('finance-chart-daily-range' + suffix);
-          const days = ['0', '30', '90', '180'].includes(range) ? range : '90';
-          const path = '/dashboard?view=workspace&initialChart=' + encodeURIComponent(selection) + '&technical=defer&chartDays=' + days;
+          const days = ['365', '1096', '1826', '3652'].includes(range) ? '0'
+            : ['0', '30', '90', '180'].includes(range) ? range : '90';
+          const path = location.hash === '#discover' ? '/dashboard?view=workspace'
+            : '/dashboard?view=workspace&initialChart=' + encodeURIComponent(selection) + '&technical=defer&chartDays=' + days;
           const headers = new Headers();
           if (workspace) headers.set('X-Finance-Workspace', workspace);
           if (token) headers.set('Authorization', 'Bearer ' + token);

@@ -240,8 +240,18 @@ try {
       if(width===1440){
         const requested=[];
         page.on('request',r=>requested.push(new URL(r.url())));
-        await page.reload({waitUntil:'networkidle'});
-        await find('.etf-card').first().waitFor();
+        // A background app polls even when the cards are ready. Test first
+        // usable results and redundant requests, independent of downloads.
+        const preview=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/discovery/preview')&&r.ok());
+        await page.reload({waitUntil:'domcontentloaded'});
+        await preview;
+        await page.waitForFunction(()=>document.querySelectorAll('.etf-card').length===12 && document.title.startsWith('发现 ETF'));
+        const calls=requested.filter(u=>u.pathname.includes('/api/v1/'));
+        const previews=calls.filter(u=>u.pathname.endsWith('/discovery/preview'));
+        console.log('direct-discovery',JSON.stringify({readyMs:await page.evaluate(()=>Math.round(performance.now())),requests:calls.length,previews:previews.length}));
+        assert.equal(previews.length,1);
+        assert.equal(calls.filter(u=>u.pathname.endsWith('/dashboard')).length,1);
+        assert.ok(calls.length<=8,'Unexpected repeated discovery requests');
         assert.equal(requested.some(u=>u.searchParams.has('initialChart') || /\/positions\/[^/]+\/bars/.test(u.pathname)),false);
         assert.equal(await page.title(),'发现 ETF · 持仓观察');
       }

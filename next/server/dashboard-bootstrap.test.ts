@@ -48,6 +48,16 @@ test('early dashboard request keeps the base path and binds reuse to the selecte
 test('startup uses the current workspace chart range, with a bounded default for invalid preferences', () => {
   assert.match(visit({memberRange:'0'}).calls[0].url, /&chartDays=0$/);
   assert.match(visit({memberRange:'360'}).calls[0].url, /&chartDays=90$/);
+  for (const memberRange of ['365','1096','1826','3652']) assert.match(visit({memberRange}).calls[0].url, /&chartDays=0$/);
+});
+
+test('direct ETF discovery bootstraps a single chart-free workspace request without crossing identities', async () => {
+  const {calls,window,response}=visit({hash:'#discover'});
+  const path='/dashboard?view=workspace';
+  assert.deepEqual(calls.map(c=>c.url),['/finance/api/v1'+path]);
+  assert.equal(await window.takeFinanceDashboard?.(path,'member','fixture-token'),response);
+  assert.equal(window.takeFinanceDashboard,undefined);
+  assert.equal(visit({hash:'#discover'}).window.takeFinanceDashboard?.(path,'owner','fixture-token'),undefined);
 });
 
 test('dashboard startup leaves activation and unavailable storage to the normal application flow', () => {
