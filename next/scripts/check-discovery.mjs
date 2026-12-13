@@ -134,10 +134,12 @@ try {
         }
         await page.mouse.move(width*.65,100);await page.mouse.wheel(0,-160);
         await page.waitForFunction(()=>scrollY<=1&&document.getElementById('asset-detail')?.dataset.marketPage==='chart'&&!document.documentElement.hasAttribute('data-returning-overview'));
+        assert.equal(await plot.evaluate(node=>node.getAnimations().some(a=>a.transitionProperty==='height'&&(a.pending||a.playState==='running'))),false);
         const zoom=btn('放大图表').first(),start=page.getByRole('slider',{name:'视窗起点'}).first();
         const before=Number(await start.getAttribute('aria-valuenow'));
         await zoom.click();
         assert.ok(Number(await start.getAttribute('aria-valuenow'))>before);
+        assert.ok(await page.evaluate(()=>scrollY<=1 && document.getElementById('asset-detail')?.dataset.marketPage==='chart'));
         const rail=find('.time-nav__track').first();
         await rail.dblclick();
         await page.waitForFunction(()=>document.querySelector('.market-chart__range [aria-pressed=true]')?.textContent==='全部');

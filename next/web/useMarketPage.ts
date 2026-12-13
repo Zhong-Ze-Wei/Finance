@@ -32,7 +32,14 @@ export function useMarketPage(active: boolean) {
     const settle = (now: number) => {
       const view = pane.current;
       const plot = view?.querySelector<SVGSVGElement>('svg.market-chart__svg');
-      const plotReady = !plot || Math.abs(plot.getBoundingClientRect().height - Number.parseFloat(plot.style.height)) < 1;
+      // The final fraction of a pixel can keep the time bar moving for
+      // several frames. Refocusing a control in that interval can scroll it
+      // to the middle and inadvertently put the chart back in research.
+      const growing = plot?.getAnimations?.().some(animation =>
+        (animation.playState === 'running' || animation.pending) &&
+        'transitionProperty' in animation && animation.transitionProperty === 'height');
+      const plotReady = !plot || (!growing &&
+        Math.abs(plot.getBoundingClientRect().height - Number.parseFloat(plot.style.height)) < .1);
       const atOverview = window.scrollY <= 1 && !view?.matches('[data-market-page="research"]');
       stableFrames = atOverview && plotReady ? stableFrames + 1 : 0;
       if (stableFrames >= 2 || now - start >= 750) {
