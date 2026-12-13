@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef,useCallback} from 'react';
-import {Bell,Compass,Bookmark,Layers3,History,Search,Check,ChevronRight,ChevronLeft,Scale,SlidersHorizontal,RotateCcw,X,ChartSpline,ArrowDownUp,TrendingUp,Waves,Coins,ChartNoAxesCombined,LoaderCircle} from 'lucide-react';
+import {Sparkles,Bell,Compass,Bookmark,Layers3,History,Search,Check,ChevronRight,ChevronLeft,Scale,SlidersHorizontal,RotateCcw,X,ChartSpline,ArrowDownUp,TrendingUp,Waves,Coins,ChartNoAxesCombined,LoaderCircle} from 'lucide-react';
 import type {Channel,Dashboard,Instrument,Position,PositionView} from '../../shared/contracts.ts';
 import type {MarketInfo,RefreshStatus} from '../../shared/discovery.ts';
 import {templates,type Candidate,type SavedScreen,type ScreenResult,type ScreenSpec,type Template,watchInstrument,describe} from '../../shared/screen.ts';
@@ -8,6 +8,7 @@ import {Modal,ErrorBox} from '../components.tsx';
 import {track} from '../usage.ts';
 import {CompareDetail,ProductCard,ProductDetail,type ProductControls} from './Product.tsx';
 import {Filters} from './Filters.tsx';
+import Natural from './Natural.tsx';
 import Advanced from './Advanced.tsx';
 import SubscriptionDialog from './Subscription.tsx';
 import './discovery.css';
@@ -32,8 +33,9 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const [busy,setBusy]=useState('');
   const [chosen,compare]=useState<Candidate[]>([]);
   const [detail,view]=useState<Candidate>();
-  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'|'advanced'>();
+  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'|'advanced'|'draft'>();
   const [reload,refresh]=useState(0);
+  const [prompt,remember]=useState('');
   const [saveError,setSaveError]=useState('');
   const [versions,setVersions]=useState<SavedScreen[]>([]);
   const [confirmDelete,askDelete]=useState('');
@@ -138,6 +140,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         <span>{info?'沪深 '+info.universe.toLocaleString()+' 只':'沪深股票 ETF'}</span>
       </div>
       <div className="discover__actions">
+        <button className="button draft-entry" onClick={()=>show('draft')}><Sparkles size={16}/>一句话筛选</button>
         <button className="button" onClick={()=>{setSaveError('');askDelete('');show('saved');}}><Bookmark size={16}/>我的筛选{saved.length?' · '+saved.length:''}</button>
         <button className="button button--primary" onClick={()=>{setSaveError('');setName(current?.name??(spec.query||title));show('save');}}><Bookmark size={16}/>保存条件</button>
       </div>
@@ -161,7 +164,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         }}>历史条件</button></div>}
         {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · 部分数据补齐中，暂缓变化通知 <ChevronRight size={14}/></button>}
         {snapshot && <button className="etf-caution" onClick={()=>{selectSnapshot('');setPage(1);}}>正在查看已发布的历史条件数据 · 返回最新 <ChevronRight size={14}/></button>}
-        {result && <details className="etf-diagnostics"><summary>{current?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
+        {result && <details className="etf-diagnostics"><summary>{current||template.id==='draft'?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
           <p>交易所与关键词匹配 {result.eligible} 只。按界面顺序累计筛选，缺少必要指标的产品单列。</p>
           {result.steps.map((s,i)=><div key={i}><span>{s.name}</span><b>{s.matched} 只</b></div>)}
           {!!result.incomplete?.length && <div className="etf-missing">{result.incomplete.map(row=><button className="etf-link" key={row.code} onClick={()=>view(row)}>
@@ -181,6 +184,8 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     </div>
     {!!chosen.length && <div className="etf-tray">{chosen.map(r=><button key={r.code} onClick={()=>toggleCompare(r)}>{r.name}<X size={13}/></button>)}
       <button className="button button--primary" disabled={chosen.length<2} onClick={()=>show('compare')}><Scale size={15}/>{chosen.length<2?'再选一只':'开始对比 · '+chosen.length}</button></div>}
+    {dialog==='draft' && <Natural enabled={dashboard.settings.ai.enabled} snapshot={effective} initial={prompt} remember={remember}
+      close={()=>show(undefined)} apply={s=>{useTemplate({id:'draft',title:'自定义筛选',signal:describe(s.where,s),spec:s});show(undefined);}}/>}
     {dialog==='advanced' && <Advanced spec={spec} snapshot={effective} saved={saved} close={()=>show(undefined)} apply={next=>{update(next);show(undefined);}}/>}
     {dialog==='subscription' && current && <SubscriptionDialog screen={current} dashboard={dashboard} onChannels={onChannels} onChannelSaved={onChannelSaved}
       close={()=>show(undefined)} done={s=>{show(undefined);say(s);}}/>}

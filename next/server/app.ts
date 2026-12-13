@@ -55,6 +55,8 @@ import { clientObservation,flushObservation,observation,observeHTTP,uiEnabled } 
 import type { Subscription } from '../shared/subscriptions.ts';
 import { watchInstrument } from '../shared/screen.ts';
 import { askInterval,intervalStudy } from './research-interval.ts';
+import { draftScreen } from './discovery/draft.ts';
+import { screen } from './discovery/screener.ts';
 import { discoveryRoutes } from './discovery/routes.ts';
 import type { MarketBook } from './discovery/book.ts';
 
@@ -257,6 +259,19 @@ export function createApplication(options: Options) {
     res.json({ok:true});
   });
   if(market)app.use('/api/v1',discoveryRoutes({book:market,store,now,send:sendWorkspaceJson}));
+  if(market)app.post('/api/v1/discovery/drafts',tracked(async(req,res)=>{
+    const {snapshot,...body}=req.body??{};
+    if(snapshot!==undefined && (typeof snapshot!=='string'||!snapshot||snapshot.length>80))throw new AppError('快照编号无效');
+    const data=market.snapshot(snapshot);
+    if(!data)throw new AppError('该收盘快照暂不可用',409);
+    const draft=await draftScreen(body,effectiveAi().enabled?ai:undefined);
+    if(draft.spec) {
+      const page=screen(market,data,draft.spec).page('draft',1,3);
+      draft.availability={day:page.info.day,count:page.total,unknown:page.unknown,warnings:page.warnings,
+        examples:page.groups.map(g=>g.representative.name)};
+    }
+    res.json(draft);
+  }));
   for(const route of ['/positions/:id','/market/instruments/:code']) {
     const identify=(req:Request)=>route.startsWith('/positions')?{position:String(req.params.id)}:{code:String(req.params.code)};
     app.get('/api/v1'+route+'/interval',tracked(async(req,res)=>{
