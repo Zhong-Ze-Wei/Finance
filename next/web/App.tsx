@@ -487,8 +487,7 @@ export default function App() {
     });
   }
   function returnToWatchlist(id: string) {
-    const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
-    market.scrollToOverview(behavior);
+    market.scrollToOverview();
     revealCard(id,true);
   }
   function goToResearch() {

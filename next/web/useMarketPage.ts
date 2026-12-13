@@ -16,7 +16,7 @@ export function useMarketPage(active: boolean) {
     // The chart and the research panels animate within this fixed viewport.
     pane.current?.scrollIntoView({block: 'start', behavior: 'instant'});
   }, []);
-  const scrollToOverview = useCallback((behavior: ScrollBehavior) => {
+  const scrollToOverview = useCallback(() => {
     stopReturn.current?.();
     const root = document.documentElement;
     const start = performance.now();
@@ -47,7 +47,7 @@ export function useMarketPage(active: boolean) {
     root.setAttribute('data-returning-overview', '');
     window.addEventListener('wheel', release, { passive: true });
     window.addEventListener('touchstart', release, { passive: true });
-    window.scrollTo({ top: 0, behavior });
+    window.scrollTo({ top: 0, behavior: 'instant' });
     frame = requestAnimationFrame(settle);
   }, []);
   useLayoutEffect(()=>{
@@ -104,7 +104,7 @@ export function useMarketPage(active: boolean) {
     };
     function turn(page: 'chart' | 'research') {
       if (page === 'chart') scrollToResearch();
-      else scrollToOverview(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
+      else scrollToOverview();
     }
     const turnWithKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
@@ -119,7 +119,7 @@ export function useMarketPage(active: boolean) {
         }
       } else if (page === 'research' && event.key === 'PageUp') {
         event.preventDefault();
-        if (!event.repeat) scrollToOverview('instant');
+        if (!event.repeat) scrollToOverview();
       } else if (page === 'research' && event.key === 'PageDown') {
         event.preventDefault();
         alignOnSettle = false;
