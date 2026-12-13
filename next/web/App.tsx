@@ -463,7 +463,7 @@ export default function App() {
   function openResearchFinder() {
     // Bringing a focused title into view on a short screen can snap to the top of the watchlist.
     const pane = market.pane.current;
-    if (pane && pane.getBoundingClientRect().top > 24) market.scrollToResearch('instant');
+    if (pane && pane.getBoundingClientRect().top > 24) market.scrollToResearch();
     setFinderOrigin('research');
   }
   function closeFinder() {
@@ -481,7 +481,7 @@ export default function App() {
     selectAsset(position.id);
     requestAnimationFrame(()=>{
       if (fromResearch) {
-        market.scrollToResearch('instant');
+        market.scrollToResearch();
         researchAssetControl.current?.focus({preventScroll:true});
       } else returnToWatchlist(position.id);
     });

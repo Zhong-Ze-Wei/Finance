@@ -109,9 +109,15 @@ try {
         await page.waitForFunction(h=>document.querySelector('.market-chart__svg').getBoundingClientRect().height<h*.65,original.height);
         await find('.recent-study--events button').first().waitFor();
         await screen('research');
-        await find('.research-qa .recent-study button').first().click();
-        await find('.span-local').waitFor();
-        await exitDialog();
+        for(const side of ['.research-qa','.research-news']){
+          const trigger=find(side+' .recent-study button').first();
+          await trigger.click();
+          await find('.span-local').waitFor();
+          await exitDialog();
+          await page.waitForFunction(()=>document.getElementById('asset-detail')?.dataset.marketPage==='research'
+            && Math.abs(document.getElementById('asset-detail').getBoundingClientRect().top-8)<3);
+          assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+        }
         await page.mouse.move(width*.65,100);await page.mouse.wheel(0,-160);
         await page.waitForFunction(()=>scrollY<=1&&document.getElementById('asset-detail')?.dataset.marketPage==='chart'&&!document.documentElement.hasAttribute('data-returning-overview'));
         const zoom=btn('放大图表').first(),start=page.getByRole('slider',{name:'视窗起点'}).first();

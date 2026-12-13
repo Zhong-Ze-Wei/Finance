@@ -9,12 +9,12 @@ export function useMarketPage(active: boolean) {
   const pane = useRef<HTMLElement>(null);
   const stopReturn = useRef<(() => void) | null>(null);
   const [research, setResearch] = useState(false);
-  const scrollToResearch = useCallback((behavior?: ScrollBehavior) => {
+  const scrollToResearch = useCallback(() => {
     stopReturn.current?.();
-    pane.current?.scrollIntoView({
-      block: 'start',
-      behavior: behavior ?? (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'),
-    });
+    // Land before showing the shortcuts. A pending smooth scroll can rewind to
+    // the board if the user presses a button as the chart finishes shrinking.
+    // The chart and the research panels animate within this fixed viewport.
+    pane.current?.scrollIntoView({block: 'start', behavior: 'instant'});
   }, []);
   const scrollToOverview = useCallback((behavior: ScrollBehavior) => {
     stopReturn.current?.();
@@ -115,7 +115,7 @@ export function useMarketPage(active: boolean) {
         if (!event.repeat) {
           fromOverview = false;
           alignOnSettle = false;
-          scrollToResearch('instant');
+          scrollToResearch();
         }
       } else if (page === 'research' && event.key === 'PageUp') {
         event.preventDefault();
