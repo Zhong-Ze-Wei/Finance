@@ -52,6 +52,7 @@ import { checkMemberChannel, checkMemberSettings, memberNewsOrigins } from './me
 import { packChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
 
 import { clientObservation,flushObservation,observation,observeHTTP,uiEnabled } from './observation.ts';
+import { discoveryRoutes } from './discovery/routes.ts';
 import type { MarketBook } from './discovery/book.ts';
 
 type Options = { market?:MarketBook; serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
@@ -252,6 +253,7 @@ export function createApplication(options: Options) {
     if(!clientObservation(store,at,req.body))throw new AppError('未启用交互计数或格式不合法');
     res.json({ok:true});
   });
+  if(market)app.use('/api/v1',discoveryRoutes({book:market,store,now,send:sendWorkspaceJson}));
   app.get('/api/v1/market/status', (_req,res)=>{
     res.json({snapshot:market?.info() ?? null,refresh:market?.status() ?? null,
       sessions:market?.recent(24) ?? [],...(!options.memberId && {runs:market?.runSummary() ?? []})});
