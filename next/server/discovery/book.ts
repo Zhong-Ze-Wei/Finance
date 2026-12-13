@@ -10,7 +10,7 @@ import { type Packet,type Field } from './feed.ts';
 import { applyYears,historicalYears,calendarConflicts,type CalendarYear } from './calendar.ts';
 import { aligned,product,benchmarkIds } from './factors.ts';
 import { type Daily,type Listing,eligible,symbolFor } from './sources.ts';
-export type Directory={day:string;received:string;funds:Listing[];sh:number;sz:number};
+export type Directory={day:string;provisionalFrom?:string;received:string;funds:Listing[];sh:number;sz:number};
 const pack=(data:unknown)=>gzipSync(JSON.stringify(data),{level:2});
 const unpack=<T,>(data:unknown)=>JSON.parse(gunzipSync(data as Uint8Array,{maxOutputLength:32_000_000}).toString()) as T;
 export type Inventory = {id:string;raw:string;adj:string;profile:string;actions:string};
@@ -178,6 +178,7 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
   book.calendar(historicalYears(base,sz));
   const calendar=base.map(x=>x.day);
   const problems:string[]=[];
+  if(d.provisionalFrom)problems.push('等待两市最新目录与份额，暂用 '+d.provisionalFrom+' 名单');
   const from=calendar.at(-2520) || calendar[0];
   if(day>mainlandCalendarRange.to || from<mainlandCalendarRange.from ||
     calendarConflicts(base,from,day).length || calendarConflicts(sz,from,day).length) problems.push('交易日历未完全核对');

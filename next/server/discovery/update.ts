@@ -121,15 +121,28 @@ async function fillGaps(book:MarketBook,ids:string[],day:string,options:MarketLo
   }
   return recovered;
 }
+// If one exchange has not posted its closing membership, a price-only view
+// can use exactly the last session. Never persist that list as today's
+// directory, reuse yesterday's share count or send a subscription from it.
+export function provisionalDirectory(book:MarketBook,day:string,previous?:string):Directory|undefined {
+  if(!previous||previous>=day)return;
+  const d=book.directory(previous);
+  if(!d || d.provisionalFrom || d.day!==previous)return;
+  return {...d,day,provisionalFrom:d.day,funds:d.funds.map(({shares:_,shareDay:__,...f})=>f)};
+}
+export function afterReviewTime(timestamp:number,day:string) {
+  const local=mainlandTime(timestamp);
+  return local.date>day || (local.date===day && local.minute>=20*60+45);
+}
 export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
   const run=randomUUID(),start=o.now??new Date(),startedAt=start.toISOString();
-  let success=0,expected=0,failed=0,bulk=0;
+  let success=0,expected=0,failed=0,bulk=0,recovered=0;
   const status=(note:string)=>book.status({phase:'loading',startedAt,updatedAt:new Date().toISOString(),note,completed:success,expected});
   book.db.prepare('INSERT INTO runs(id,started,state) VALUES(?,?,?)').run(run,startedAt,'running');
   const finish=(state:'ready'|'partial'|'error',note:string)=>{
     const finished=new Date().toISOString();
     book.status({phase:state,note,startedAt,updatedAt:finished,completed:success,expected});
-    book.db.prepare('UPDATE runs SET finished=?,state=?,summary=? WHERE id=?').run(finished,state,JSON.stringify({note,success,failed,expected,bulk,durationMs:Date.now()-+start}),run);
+    book.db.prepare('UPDATE runs SET finished=?,state=?,summary=? WHERE id=?').run(finished,state,JSON.stringify({note,success,failed,expected,bulk,recovered,durationMs:Date.now()-+start}),run);
   };
   try {
     status('核对交易日与两市收盘');
@@ -140,7 +153,9 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     }
     const existing=book.info();
     const expectedSession=mainlandLastClosedDate(+start);
-    if(existing?.complete && expectedSession===existing.day && book.get<string>('verified')===existing.day &&
+    const review=!!existing?.complete && expectedSession===existing.day && afterReviewTime(+start,existing.day)
+      && book.get<string>('reviewed')!==existing.day;
+    if(!review && existing?.complete && expectedSession===existing.day && book.get<string>('verified')===existing.day &&
       !existing.problems.length) {finish('ready','最新收盘已完成核对');return;}
     let main:History,secondary=false;
     try {
@@ -174,14 +189,26 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     if(existing && day<existing.day) throw new Error('行情源退回旧交易日');
     const received=new Date().toISOString();
     book.save({id:'sh000001',history:{value:main,received}});
-    if(existing?.complete && existing.day===day && book.get<string>('verified')===day) {
+    if(!review && existing?.complete && existing.day===day && book.get<string>('verified')===day) {
       finish('ready','当前已是最新可核对收盘');return;
     }
-    let d:Directory|undefined=book.directory(day);
+    let d:Directory|undefined=review?undefined:book.directory(day);
     if(!d) {
       status('核对沪深 ETF 目录');
-      d={...await loadUniverse(day,o),received:new Date().toISOString()};
-      book.saveDirectory(d);
+      try {
+        d={...await loadUniverse(day,o),received:new Date().toISOString()};
+        book.saveDirectory(d);
+      }catch(error){
+        o.signal?.throwIfAborted();
+        if(review)throw error;
+        d=provisionalDirectory(book,day,main.rows.at(-2)?.day);
+        if(!d)throw error;
+        // When a provisional price view already exists, retry only the
+        // missing directory on the next pulse, not every provider.
+        if(existing?.day===day && existing.problems.length===1 && existing.problems[0].startsWith('等待两市最新目录')){
+          finish('partial',existing.problems[0]);return;
+        }
+      }
     }
     const ids=orderedIds(d.funds.map(f=>f.code));
     const controls=new Set([...ids.slice(0,6),...benchmarkIds]);
@@ -190,17 +217,23 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     const inventory=book.inventory();
     if (main.rows.length>1) bulk=await dailyCloses(book,ids.filter(id=>!controls.has(id)),day,main.rows.at(-2)!.day,o);
     const next=book.inventory();
-    const reassess=(received?:string)=>!received || +start-Date.parse(received)>7*dayMs;
     const cycle=Math.floor(Date.parse(day)/dayMs);
+    // Spread weekly refresh work across sessions instead of putting every
+    // profile and action request in a single hour on the same day.
+    const reassess=(id:string,received?:string)=>{
+      if(!received)return true;
+      const age=(+start-Date.parse(received))/dayMs;
+      return age>=8 || (age>=3 && (Number(id.slice(2))+cycle)%5===0);
+    };
     const pending=new Set<string>();
     for(const id of all) {
       const seen=next.get(id);
       if(!secondary&&(!seen || seen.raw<day)) pending.add(id+'history');
       if(controls.has(id)) continue;
       if(!secondary && (!seen || seen.adj<day || (inventory.get(id)?.adj!==day && (Number(id.slice(2))+cycle)%11===0))) pending.add(id+'adjusted');
-      if(reassess(seen?.profile)) pending.add(id+'profile');
+      if(!d.provisionalFrom && reassess(id,seen?.profile)) pending.add(id+'profile');
       // Re-check reported actions on gaps in yesterday's reference and once per week.
-      if(reassess(seen?.actions) || (seen?.raw!==day && inventory.get(id)?.raw!==day)) pending.add(id+'actions');
+      if((!d.provisionalFrom && reassess(id,seen?.actions)) || (seen?.raw!==day && inventory.get(id)?.raw!==day && seen?.actions?.slice(0,10)!==startedAt.slice(0,10))) pending.add(id+'actions');
     }
     expected=pending.size;
     status('补齐历史、可比价格和基金档案');
@@ -217,13 +250,23 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
         if(book.inventory().get('sz399001')?.raw===day) buildSnapshot(book,d!);
       }
     },{...o,load:(id,f,options)=>updateHistory(book,id,f,options ?? {}),fail:()=>failed++});
-    if(!secondary && book.inventory().get('sz399001')?.raw!==day) await updateIndices(book,day,o);
+    if(!secondary) {
+      const final=book.inventory();
+      if(benchmarkIds.some(id=>final.get(id)?.raw!==day))await updateIndices(book,day,o);
+    }
     status('用备用行情补齐缺口');
-    const recovered=await fillGaps(book,ids.filter(id=>!controls.has(id)),day,o);
+    recovered=await fillGaps(book,ids.filter(id=>!controls.has(id)),day,o);
     status('核对指标与覆盖率');
     const info=buildSnapshot(book,d);
-    if(info.complete && !result.paused && (!failed || recovered>=failed)) book.set('verified',day);
-    finish(info.complete?'ready':'partial',secondary&&info.complete?'使用备用基准核对收盘':result.paused?'部分行情源暂停，保留上次完整结果':info.problems.join(' · ') || '已核对收盘行情');
+    if(info.complete && !d.provisionalFrom){
+      // Optional benchmark gaps don't justify another full sweep on the
+      // same close. Re-check listings once after the late publication slot.
+      book.set('verified',day);
+      if(afterReviewTime(+start,day))book.set('reviewed',day);
+    }
+    const note=info.problems.join(' · ') || (result.paused?'部分来源暂停，已核对可用字段':
+      review?'已复核晚间目录、份额与行情缺口':secondary?'使用备用基准核对收盘':'已核对收盘行情');
+    finish(info.complete?'ready':'partial',note);
   } catch(error) {
     const reason=error instanceof DataError?error.message:
       error instanceof Error && /^[\u4e00-\u9fa5]/.test(error.message)?error.message.slice(0,70):'行情源暂未响应，等待下次核对';

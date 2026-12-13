@@ -13,7 +13,7 @@ import {createDeliveryService} from './notifications.ts';
 import {parseHistory,parseCloses,parseShanghai} from './discovery/sources.ts';
 import {parseSecondary} from './discovery/secondary.ts';
 import {priceFactors,aligned,benchmarkId,matchesListing} from './discovery/factors.ts';
-import {mergeHistory,slotAt} from './discovery/update.ts';
+import {mergeHistory,slotAt,provisionalDirectory,afterReviewTime} from './discovery/update.ts';
 import {calendarConflicts} from './discovery/calendar.ts';
 import {readSpec} from './discovery/spec.ts';
 import {compile} from './discovery/expression.ts';
@@ -64,6 +64,23 @@ test('历史数据拒绝串码、长度错误和未来数据，份额换算与�
   const newTail={...history,rows:history.rows.slice(-1)};
   assert.equal(mergeHistory(history,newTail).rows.length,2);
   assert.equal(mergeHistory(history,newTail,true).rows.length,1);
+});
+test('晚到的目录只能沿用相邻交易日名单，份额与已发布的原始目录不能被覆盖',()=>{
+  const b=new MarketBook();
+  try{
+    assert.equal(afterReviewTime(Date.parse(day(7)+'T12:44Z'),day(7)),false);
+    assert.equal(afterReviewTime(Date.parse(day(7)+'T12:45Z'),day(7)),true);
+    assert.equal(afterReviewTime(+at(8,1),day(7)),true);
+    const one={day:day(7),received:at(7).toISOString(),sh:1,sz:0,
+      funds:[{code:'510300',name:'测试',venue:'SSE' as const,shares:3000,shareDay:day(7)}]};
+    b.saveDirectory(one);
+    const temp=provisionalDirectory(b,day(8),day(7));
+    assert.equal(temp?.provisionalFrom,day(7));
+    assert.equal(temp?.funds[0].shares,undefined);
+    assert.equal(b.directory(day(8)),undefined);
+    assert.equal(provisionalDirectory(b,day(9),day(8)),undefined);
+    assert.deepEqual(b.directory(day(7)),one);
+  }finally{b.close();}
 });
 test('备用日线按前收参考校正份额折算，保留原价，不凭空产生分红',()=>{
   const result=parseSecondary(JSON.stringify([{code:'cn_512480',status:0,hq:[

@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { MarketBook,buildSnapshot,type Directory } from '../server/discovery/book.ts';
 import { type Packet,orderedIds } from '../server/discovery/feed.ts';
 import { benchmarkIds } from '../server/discovery/factors.ts';
+import { afterReviewTime } from '../server/discovery/update.ts';
 import { goodDay,validDay } from '../server/discovery/sources.ts';
 
 const source=process.argv[2],target=process.argv[3];
@@ -38,7 +39,10 @@ try {
   }
   book.saveDirectory(d);
   const info=buildSnapshot(book,d,new Date());
-  if(info.complete)book.set('verified',info.day);
+  if(info.complete){
+    book.set('verified',info.day);
+    if(afterReviewTime(Date.parse(d.received),info.day))book.set('reviewed',info.day);
+  }
   book.status({phase:info.complete?'ready':'partial',updatedAt:new Date().toISOString(),note:'从独立本机缓存核验',completed:readCount,expected:ids.size});
   console.log({...info,baseDays:undefined,readCount});
 }finally{book.close();}

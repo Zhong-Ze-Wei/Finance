@@ -162,7 +162,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
           <button className="etf-link" disabled={changed} title={changed?'请先保存修改':'查看变化或设置订阅'} onClick={()=>show('subscription')}><Bell size={15}/>变化与订阅</button><button type="button" onClick={async()=>{
           try{setVersions(await api<SavedScreen[]>('/screens/'+current.id+'/versions'));show('saved');}catch(e){say((e as Error).message);}
         }}>历史条件</button></div>}
-        {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · 部分数据补齐中，暂缓变化通知 <ChevronRight size={14}/></button>}
+        {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · {info.problems[0]||'部分数据补齐中'}，暂缓变化通知 <ChevronRight size={14}/></button>}
         {snapshot && <button className="etf-caution" onClick={()=>{selectSnapshot('');setPage(1);}}>正在查看已发布的历史条件数据 · 返回最新 <ChevronRight size={14}/></button>}
         {result && <details className="etf-diagnostics"><summary>{current||template.id==='draft'?describe(spec.where,spec):template.signal} · {result.unknown} 只资料不足</summary>
           <p>交易所与关键词匹配 {result.eligible} 只。按界面顺序累计筛选，缺少必要指标的产品单列。</p>
