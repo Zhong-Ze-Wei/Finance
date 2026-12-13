@@ -10,7 +10,7 @@ import { barDate } from './chart-data.ts';
 import { hasPriceLevels, type PriceLevelResult } from '../shared/price-levels.ts';
 import { isChartPriceTarget, nearestMonitoredPriceTarget, priceAlertFromClose, type RulePriceSeed } from './price-target.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { Banknote, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, LoaderCircle, Pencil, Plus, RefreshCw, Settings2, Sparkles, Trash2, X, History, ChartNoAxesCombined, Newspaper, Palette, ArrowUpRight, Radio, ArrowDownRight, ArrowLeftRight, FlaskConical, Search } from 'lucide-react';
+import { Compass, Banknote, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, LoaderCircle, Pencil, Plus, RefreshCw, Settings2, Sparkles, Trash2, X, History, ChartNoAxesCombined, Newspaper, Palette, ArrowUpRight, Radio, ArrowDownRight, ArrowLeftRight, FlaskConical, Search } from 'lucide-react';
 import type { AppSettings, AssetTrend, Bar, Channel, Dashboard, EventRecord, Instrument, Position, PositionView, Rule, RuleState } from '../shared/contracts.ts';
 import { api, ApiError, colorClass, dateTime, formatPrice, json, setToken, signed } from './api.ts';
 import { DeferredPanelBoundary, Empty, ErrorBox, Field, Loading, Modal, PriceChart, Toggle } from './components.tsx';
@@ -90,6 +90,8 @@ function readChartData(response: ChartResponse): ChartData {
 function readChartError(data?: ChartData) {
   return data?.refreshError ? `${data.refreshError}${data.cachedAt ? ` 保存于 ${dateTime(data.cachedAt)}` : ''}` : null;
 }
+const loadDiscovery=()=>import('./discovery/Discovery.tsx');
+const Discovery=lazy(loadDiscovery);
 function rememberedSelection() { try { return localStorage.getItem(workspacePreference(SELECTION_KEY)); } catch { return null; } }
 function rememberedDailyRange() {
   try {
@@ -148,6 +150,12 @@ function AssetCard({ position, selected, onSelect, trend, marketLabel, reminder,
 }
 
 export default function App() {
+  const [discover,setDiscover]=useState(()=>location.hash==='#discover');
+  useEffect(()=>{
+    const follow=()=>{setDiscover(location.hash==='#discover');window.scrollTo({top:0,behavior:'instant'});};
+    window.addEventListener('hashchange',follow);
+    return ()=>window.removeEventListener('hashchange',follow);
+  },[]);
   const firstOpen=useRef(true),firstChart=useRef(true);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null), [selectedId, setSelectedId] = useState<string | null>(rememberedSelection);
   const [category, setCategory] = useState<AssetCategory>('all');
@@ -289,7 +297,7 @@ export default function App() {
     if (currentId && !appended) revealCard(currentId, false);
   }, [category, currentId, railKey, revealCard]);
   const selected = dashboard?.positions.find(position => position.id === currentId);
-  const market = useMarketPage(Boolean(selected && !authRequired && !dashboard?.settings.demoMode));
+  const market = useMarketPage(Boolean(selected && !discover && !authRequired && !dashboard?.settings.demoMode));
   useEffect(()=>{if(market.page==='research')track('research');},[market.page]);
   const researchKey = selected ? researchSessionKey(selected.id,selected.instrumentId) : '';
   const watchArticles = useCallback((listener:()=>void)=>researchSessions.subscribe(researchKey,listener),[researchSessions,researchKey]);
@@ -820,14 +828,22 @@ export default function App() {
   return <div className="app">
     <header className="app-header">
       <div className="app-brand"><span className="app-brand__mark" aria-hidden="true"><ChartNoAxesCombined size={19}/></span><h1>持仓观察</h1></div>
+      {!dashboard.settings.demoMode && <nav className="app-views" aria-label="主要页面">
+        <a href="#asset-board" aria-current={!discover?'page':undefined}><ChartNoAxesCombined size={15}/>看盘</a>
+        <a href="#discover" aria-current={discover?'page':undefined} onPointerEnter={()=>void loadDiscovery().catch(()=>{})}><Compass size={15}/>ETF 发现</a>
+      </nav>}
       <div className="app-header__actions">
-        {selected && !dashboard.settings.demoMode && <button type="button" className="button button--ghost market-research-entry" data-chart-entry={Boolean(currentBars?.bars.length) || undefined} aria-label="新闻与问答" title="新闻与问答" aria-controls="asset-research" onClick={goToResearch}><Newspaper size={17} aria-hidden="true"/><span>新闻与问答</span><ChevronDown className="market-research-entry__direction" size={14} aria-hidden="true"/></button>}
+        {!discover && selected && !dashboard.settings.demoMode && <button type="button" className="button button--ghost market-research-entry" data-chart-entry={Boolean(currentBars?.bars.length) || undefined} aria-label="新闻与问答" title="新闻与问答" aria-controls="asset-research" onClick={goToResearch}><Newspaper size={17} aria-hidden="true"/><span>新闻与问答</span><ChevronDown className="market-research-entry__direction" size={14} aria-hidden="true"/></button>}
         <button className="button button--ghost" id="global-reminders" aria-label={failures?`提醒，${failures} 条投递待处理`:'提醒'} onClick={event=>{event.currentTarget.focus({preventScroll:true});showReminderView(failures?'records':'rules','issues');}}><Bell size={17}/><span>提醒</span>{failures>0&&<span className="count count--danger" aria-hidden="true">{failures}</span>}</button>
         <button className="button button--icon button--ghost" aria-label="切换主题与外观" title="界面主题" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setThemeOpen(true);}}><Palette size={17}/></button>
         <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}><Settings2 size={18}/></button>
       </div>
     </header>
-    <main className={"workspace"+(selected&&!dashboard.settings.demoMode?" workspace--market":"")}>
+    {discover && !dashboard.settings.demoMode
+      ? <DeferredPanelBoundary><Suspense fallback={<Loading text="正在打开发现…"/>}><Discovery key={dashboard.viewer?.id ?? 'owner'} dashboard={dashboard}
+        onAdded={savePosition} onOpen={position=>{location.hash='asset-board';setDiscover(false);openAddedAsset(position);}}
+        onChannels={()=>setSettingsOpen('channels')}/></Suspense></DeferredPanelBoundary>
+      : <main className={"workspace"+(selected&&!dashboard.settings.demoMode?" workspace--market":"")}>
       {monitorIssue ? <div className="monitor-notice" role="status">
         <Radio size={18} aria-hidden="true"/><div><strong>{monitorIssue.label}</strong><p>{monitorIssue.message}</p></div>
         <button className="button" type="button" onClick={() => monitorIssue.kind === 'connection' ? void load() : setSettingsOpen('data')}>{monitorIssue.kind === 'connection' ? '重新连接' : '运行状态'}</button>
@@ -960,7 +976,7 @@ ${sourceError}`} />}
           </section>
         </section>}
       </>}
-    </main>
+    </main>}
     <div ref={chartTargetHost}/>
     <DeferredPanelBoundary><Suspense fallback={<div className="workspace-opening" role="status"><LoaderCircle className="spin" size={16}/>正在打开…</div>}>
     {standaloneNews&&<NewsDialog key={standaloneNews.launchId} dashboard={dashboard} instrumentId={standaloneNews.instrument?.id} instrumentName={standaloneNews.instrument?.name} articleId={standaloneNews.articleId} backLabel={standaloneNews.backLabel} evidence={standaloneNews.evidence} preview={standaloneNews.preview} notify={notify} onSettings={setSettingsOpen}

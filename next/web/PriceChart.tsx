@@ -132,7 +132,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     onViewChange?.({ range, viewport, activeTime, pinned, earlier, resolution });
   }, [onViewChange, range, viewport, activeTime, pinned, earlier, resolution]);
   const daily = useMemo(() => chartBars([...earlier.bars, ...bars], null), [earlier.bars, bars]);
-  const showPeriods=Boolean(!intraday && rangeControls && (workspacePage || rememberView || loadOlder));
+  const showPeriods=Boolean(!intraday && rangeControls && (workspacePage || rememberView || loadOlder || (compact && showAllInitially)));
   const period=showPeriods?resolvePeriod(resolution,width,daily,range):'day';
   const available=useMemo(()=>rollBars(daily,period),[daily,period]);
   const autoCount=useRef(0);

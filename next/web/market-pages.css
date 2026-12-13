@@ -496,3 +496,19 @@ html:has(.workspace--market):has(.modal--chart-targets, .modal--market-options, 
 }
 .modal--market-options .market-chart__range { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-flow:row; }
 @media(max-height:600px) { .time-nav {display:none;} }
+
+.app-views { display:flex; align-items:center; gap:3px; padding:3px; border-radius:13px; border:1px solid var(--border); background:var(--field); margin-inline-end:auto; }
+.app-views a { display:inline-flex; align-items:center; justify-content:center; gap:6px; color:var(--muted); font-size:13px; line-height:1; padding:9px 15px; border-radius:10px; white-space:nowrap; font-weight:580; text-decoration:none; }
+.app-views a[aria-current=page] { background:var(--surface); box-shadow:0 1px 4px #10272918; color:var(--accent); }
+.app-views a:hover { color:var(--accent); }
+@media(max-width:770px) {
+ .app-header:has(.app-views) {gap:6px;}
+ .app-header:has(.app-views) .app-brand h1 { display:none; }
+ .app-views a { padding-inline:10px; font-size:12px; }
+}
+@media(max-width:510px) {
+ .app-header:has(.app-views) .app-brand,.app-views a:first-child svg {display:none}
+ .app-views a {padding-inline:8px;gap:3px}
+ .app-header:has(.app-views) .app-header__actions .button {min-width:36px; padding-inline:6px}
+}
+@media(max-width:370px) { .app-views svg {display:none;} .app-header:has(.app-views) .app-header__actions {gap:0;} }
