@@ -10,6 +10,7 @@ export function TimeNavigator({bars,shown,onChange}:{bars:Bar[];shown:Bar[];onCh
   const {start,end}=windowIndices(bars,shown);
   const n=bars.length-1;
   const path=useMemo(()=>{
+    if(bars.length<2)return '';
     const values=bars.map(b=>Number(b.close)),min=Math.min(...values),max=Math.max(...values);
     const step=Math.max(1,Math.ceil(values.length/800)),points:string[]=[];
     for(let i=0;i<values.length;i+=step)points.push((1000*i/(values.length-1)).toFixed(1)+','+(28-24*(values[i]-min)/(max-min||1)).toFixed(1));
@@ -54,9 +55,9 @@ export function TimeNavigator({bars,shown,onChange}:{bars:Bar[];shown:Bar[];onCh
       aria-valuemin={side==='start'?0:start+1} aria-valuemax={side==='start'?end-1:n}
       onKeyDown={e=>{
         const delta=e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0;
-        if(!delta)return;
+        if(!delta && e.key!=='Home' && e.key!=='End')return;
         e.preventDefault();e.stopPropagation();
-        const next=i+delta*(e.shiftKey?10:1);
+        const next=e.key==='Home'?0:e.key==='End'?n:i+delta*(e.shiftKey?10:1);
         if(side==='start')onChange(Math.min(end-1,Math.max(0,next)),end);
         else onChange(start,Math.max(start+1,Math.min(n,next)));
       }}/>;

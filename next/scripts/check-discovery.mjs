@@ -96,6 +96,37 @@ try {
       await page.goto(url+'#asset-board',{waitUntil:'networkidle'});
       await find('.market-chart__svg').first().waitFor();
       await screen('chart');
+      if(width===1440){
+        const plot=find('.market-chart__svg').first();
+        const original=await plot.boundingBox();
+        await page.mouse.move(width*.7,height*.5);await page.mouse.wheel(0,160);
+        await page.waitForFunction(()=>{
+          const chart=document.getElementById('asset-detail');
+          return chart?.dataset.marketPage==='research' && Math.abs(chart.getBoundingClientRect().top-8)<18;
+        });
+        await find('.research-qa').waitFor();
+        await find('.research-news').waitFor();
+        await page.waitForFunction(h=>document.querySelector('.market-chart__svg').getBoundingClientRect().height<h*.65,original.height);
+        await screen('research');
+        await page.mouse.move(width*.65,100);await page.mouse.wheel(0,-160);
+        await page.waitForFunction(()=>scrollY<=1&&document.getElementById('asset-detail')?.dataset.marketPage==='chart'&&!document.documentElement.hasAttribute('data-returning-overview'));
+        const zoom=btn('放大图表').first(),start=page.getByRole('slider',{name:'视窗起点'}).first();
+        const before=Number(await start.getAttribute('aria-valuenow'));
+        await zoom.click();
+        assert.ok(Number(await start.getAttribute('aria-valuenow'))>before);
+        const rail=find('.time-nav__track').first();
+        await rail.dblclick();
+        await page.waitForFunction(()=>document.querySelector('.market-chart__range [aria-pressed=true]')?.textContent==='全部');
+        await page.waitForFunction(()=>document.querySelector('[aria-label="视窗终点"]')?.getAttribute('aria-valuenow')>2500);
+        for(let i=0;i<5;i++)await zoom.click();
+        await page.waitForFunction(()=>document.querySelector('.market-chart__date-label')?.textContent==='K 线');
+        const end=page.getByRole('slider',{name:'视窗终点'}).first();
+        const prior=Number(await end.getAttribute('aria-valuenow'));
+        await end.press('Shift+ArrowLeft');
+        assert.equal(Number(await end.getAttribute('aria-valuenow')),prior-10);
+        await btn('回到最新').first().click();
+        assert.equal(Number(await end.getAttribute('aria-valuenow')),prior);
+      }
       if(width===1440||width===390){
         if(touch)await find('.market-chart__options').first().click();
         const scale=page.locator('.market-chart__range:visible').first();
@@ -174,6 +205,22 @@ try {
         await find('.etf-card .etf-watch[data-active=false]').first().click();
         await page.waitForFunction(n=>document.querySelectorAll('.etf-watch[data-active=true]').length>n,0);
         assert.equal(store.list('positions').length,count+1);
+      }
+      if(width===1440||width===390){
+        await btn('设置').click();
+        await page.getByRole('tab',{name:'数据与诊断'}).click();
+        await find('.observe__cards').waitFor();
+        await find('.observe').getByRole('button',{name:'30 天'}).click();
+        await page.waitForFunction(()=>document.querySelectorAll('.observe__plot i').length===30);
+        await screen('observations');
+        const download=page.waitForEvent('download');
+        await btn('导出每日计数 CSV').click();
+        const file=await download;
+        assert.ok(file.suggestedFilename().startsWith('finance-'));
+        const text=(await import('node:fs')).readFileSync(await file.path(),'utf8');
+        assert.equal(text.split('\r\n').length,31);
+        assert.ok(!text.includes(token)&&!text.includes('510300'));
+        await exitDialog();
       }
       assert.equal(store.list('deliveries').length,0);
     }catch(e){

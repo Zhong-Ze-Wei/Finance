@@ -17,7 +17,7 @@ const dailyRanges = [[30, '1个月'], [90, '3个月'], [180, '6个月'], [365, '
 const intradayRanges = [[1, '1天'], [7, '1周'], [0, '全部']] as const;
 
 type EarlierBars = { bars: Bar[]; exhausted: boolean };
-type ChartWindow = { endTime: string } & ({count:number} | {days:number});
+type ChartWindow = { endTime: string } & ({count:number; period?:Exclude<Resolution,'auto'>} | {days:number;custom?:boolean});
 export type ChartView = { range: number; viewport: ChartWindow | null; activeTime: string | null; pinned: boolean; resolution?:Resolution; earlier: EarlierBars };
 type Pan = {
   selectFrom?:number; secondTap?:boolean; pointerId: number; startX: number; touchStartY?: number; startEnd: number; firstEnd: number;
@@ -140,7 +140,9 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   }, [onViewChange, range, viewport, activeTime, pinned, earlier, resolution]);
   const daily = useMemo(() => chartBars([...earlier.bars, ...bars], null), [earlier.bars, bars]);
   const showPeriods=Boolean(!intraday && rangeControls && (workspacePage || rememberView || loadOlder || (compact && showAllInitially)));
-  const period=showPeriods?resolvePeriod(resolution,width,daily,range):'day';
+  const custom=viewport && ('count' in viewport || viewport.custom);
+  const period=showPeriods?(viewport && 'count' in viewport && viewport.period ? viewport.period :
+    resolvePeriod(resolution,width,daily,viewport && 'days' in viewport?viewport.days:range)):'day';
   const available=useMemo(()=>rollBars(daily,period),[daily,period]);
   const autoCount=useRef(0);
   async function expandHistory() {
@@ -173,13 +175,19 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     const timer=setTimeout(()=>{autoCount.current++;void expandHistory();},autoCount.current?350:120);
     return ()=>clearTimeout(timer);
   },[range,daily,loadingOlder,earlier.exhausted,olderError,partial,viewport,loadOlder]);
-  const coverage = partial || loadingOlder ? null : chartCoverageNote(daily, range, intraday);
+  const coverage = partial || loadingOlder || custom ? null : chartCoverageNote(daily, range, intraday);
   const valid = useMemo(() => {
     if (!viewport) return limitChartBars(available, range);
     if ('count' in viewport) return pannedChartBars(available, viewport.endTime, viewport.count);
     const historical = limitChartBars(available, viewport.days, viewport.endTime);
     return historical.length ? historical : limitChartBars(available, range);
   }, [available, range, viewport]);
+  const navShown=useMemo(()=>{
+    if(period==='day'||!valid.length)return valid;
+    const first=periodKey(valid[0],period);
+    const start=daily.findIndex(b=>periodKey(b,period)===first);
+    return [daily[start]??valid[0],valid.at(-1)!];
+  },[daily,period,valid]);
   const rawFund=study?.fund && study.basis!=='adjusted';
   const discontinuity=useMemo(()=>{
     if(!rawFund||valid.length<2)return false;
@@ -191,12 +199,12 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   const pinnedBar = pinned ? available[selectedBarIndex(available, activeTime)] : undefined;
   const pinnedClose = pinnedBar?.time === activeTime ? pinnedBar : undefined;
   const pinnedVisible = Boolean(pinnedClose && valid[selectedBarIndex(valid, activeTime)]?.time === pinnedClose.time);
-  const historical = rangeControls && Boolean(viewport || (pinnedClose && pinnedClose.time!==available.at(-1)?.time));
+  const historical = rangeControls && Boolean((viewport&&viewport.endTime!==available.at(-1)?.time) || (pinnedClose && pinnedClose.time!==available.at(-1)?.time));
   const historyAction = loadingOlder ? '正在加载更早日线' : earlier.exhausted ? '已达当前数据范围' : olderError ? '重试加载更早日线' : '加载更早日线';
   const HistoryIcon = loadingOlder ? LoaderCircle : earlier.exhausted ? Check : olderError ? RotateCcw : History;
   function returnToLatest() {
     cancelMove();
-    if(viewport && 'count' in viewport && !range) setViewport({endTime:available.at(-1)!.time,count:viewport.count});
+    if(viewport && custom) setViewport({...viewport,endTime:available.at(-1)!.time});
     else setViewport(null);
     setHoverTime(null);
     setActiveTime(null);
@@ -218,14 +226,25 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     if (rememberView) writePreference(rangeKey, String(value));
   }
   function adjustViewport(a:number,b:number) {
-    if(!available[b])return;
+    if(!daily[a]||!daily[b]||a>=b)return;
     cancelMove();setHoverTime(null);
-    setViewport(a===0 && b===available.length-1 ? null : {endTime:available[b].time,count:b-a+1});
+    if(a===0 && b===daily.length-1){
+      autoCount.current=0;setRange(0);setViewport(null);return;
+    }
+    // Keep the overview in daily units. Zooming far into a decade should
+    // switch back to candles for individual sessions without a settings trip.
+    const next=resolvePeriod(resolution,width,daily.slice(a,b+1),0);
+    const source=next===period?available:rollBars(daily,next);
+    const days=Math.max(1,(Date.parse(daily[b].time)-Date.parse(daily[a].time))/86400000);
+    const selected=limitChartBars(source,days,daily[b].time);
+    if(!selected.length)return;
+    const endTime=selected.at(-1)!.time,count=selected.length;
+    setViewport(p=>p&&'count'in p&&p.period===next&&p.endTime===endTime&&p.count===count?p:{endTime,count,period:next});
   }
   function choosePeriod(choice:Resolution) {
     if(choice===resolution)return;
     if(viewport && 'count' in viewport && valid[0]) {
-      setViewport({days:Math.max(1,(Date.parse(valid.at(-1)!.time)-Date.parse(valid[0].time))/86400000),endTime:valid.at(-1)!.time});
+      setViewport({custom:true,days:Math.max(1,(Date.parse(valid.at(-1)!.time)-Date.parse(navShown[0].time))/86400000),endTime:valid.at(-1)!.time});
     }
     cancelMove();setHoverTime(null);setResolution(choice);
   }
@@ -331,8 +350,8 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     const end = Math.max(pan.firstEnd, Math.min(latest, pan.startEnd - shifted));
     const endTime = pan.bars[end].time;
     const count = pan.firstEnd + 1;
-    if (end===latest && !(viewport && 'count' in viewport)) setViewport(null);
-    else setViewport(previous => previous && 'count' in previous && previous.endTime === endTime && previous.count === count ? previous : {endTime, count});
+    if (end===latest && !custom) setViewport(null);
+    else setViewport(previous => previous && 'count' in previous && previous.endTime === endTime && previous.count === count ? previous : {endTime, count,period});
     setHoverTime(null);
     return shifted > 0 && end === pan.firstEnd;
   }
@@ -415,7 +434,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
         return;
       }
       setActiveTime(movement.bar.time);
-      if (movement.viewport !== undefined) setViewport(movement.viewport ?? (viewport && 'count' in viewport?{endTime:available.at(-1)!.time,count:viewport.count}:null));
+      if (movement.viewport !== undefined) setViewport(movement.viewport?{...movement.viewport,period}:(viewport&&custom?{...viewport,endTime:available.at(-1)!.time}:null));
     }
     setPinned(true);
   }
@@ -431,9 +450,9 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   const periodName=period==='day'?'日':period==='week'?'周':'月';
   const rangeButtons = rangeControls &&
     <div className="segmented segmented--small market-chart__range" role="group" aria-label="图表区间">
-      {ranges.map(([value,text])=><button key={value} className={range===value && !(viewport && 'count' in viewport)?'is-active':''} aria-pressed={range===value && !(viewport && 'count' in viewport)} onClick={()=>selectRange(value)}>{text}</button>)}
+      {ranges.map(([value,text])=><button key={value} className={range===value && !custom?'is-active':''} aria-pressed={range===value && !custom} onClick={()=>selectRange(value)}>{text}</button>)}
     </div>;
-  const rangeLabel = ranges.find(([value]) => value === range)?.[1];
+  const rangeLabel = custom?'自定':ranges.find(([value]) => value === range)?.[1];
   const showOptions = workspacePage && (rangeControls || !closeOnly);
   const toolbar = <div className="market-chart__toolbar" data-mobile-options={showOptions ? true : undefined}>
     {toolbarLeading}
@@ -501,7 +520,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
         <text className="market-chart__axis" x="8" y={height-10} visibility={hideFirstDate ? 'hidden' : undefined}>{firstDate}</text>
         <text className="market-chart__axis" x={plotWidth+8} y={height-10} textAnchor="end" visibility={hideLastDate ? 'hidden' : undefined}>{lastDate}</text>
       </svg>
-      {showPeriods && workspacePage!=='research' && !partial && <TimeNavigator bars={available} shown={valid} onChange={adjustViewport}/>}
+      {showPeriods && workspacePage!=='research' && !partial && <TimeNavigator bars={daily} shown={navShown} onChange={adjustViewport}/>}
       <div className="market-chart__caption">
         {!closeOnly && showRangeChange && change !== null && <span>{rawFund?'原价涨跌':'区间收盘涨跌'} <b className={colorClass(change)}>{signed(change)}%</b></span>}
         {discontinuity && showRangeChange && <span>原价有跳变，可在区间复盘核对折算</span>}
