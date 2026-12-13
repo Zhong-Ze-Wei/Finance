@@ -8,6 +8,7 @@ import {Modal,ErrorBox} from '../components.tsx';
 import {track} from '../usage.ts';
 import {CompareDetail,ProductCard,ProductDetail,type ProductControls} from './Product.tsx';
 import {Filters} from './Filters.tsx';
+import Advanced from './Advanced.tsx';
 import SubscriptionDialog from './Subscription.tsx';
 import './discovery.css';
 
@@ -31,7 +32,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const [busy,setBusy]=useState('');
   const [chosen,compare]=useState<Candidate[]>([]);
   const [detail,view]=useState<Candidate>();
-  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'>();
+  const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'|'advanced'>();
   const [reload,refresh]=useState(0);
   const [saveError,setSaveError]=useState('');
   const [versions,setVersions]=useState<SavedScreen[]>([]);
@@ -128,7 +129,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   }
   const info=result?.info??catalog?.latest;
   const maxPage=Math.ceil((result?.total??0)/size);
-  const filters=<Filters key={(current?.id??template.id)+':'+(current?.version??0)} spec={spec} change={update} reset={()=>useTemplate(templates[0])}/>;
+  const filters=<Filters key={(current?.id??template.id)+':'+(current?.version??0)} spec={spec} change={update} advanced={()=>show('advanced')} reset={()=>useTemplate(templates[0])}/>;
   const title=current?.name??template.title;
   return <main className="discover">
     <header className="discover__top">
@@ -180,6 +181,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     </div>
     {!!chosen.length && <div className="etf-tray">{chosen.map(r=><button key={r.code} onClick={()=>toggleCompare(r)}>{r.name}<X size={13}/></button>)}
       <button className="button button--primary" disabled={chosen.length<2} onClick={()=>show('compare')}><Scale size={15}/>{chosen.length<2?'再选一只':'开始对比 · '+chosen.length}</button></div>}
+    {dialog==='advanced' && <Advanced spec={spec} snapshot={effective} saved={saved} close={()=>show(undefined)} apply={next=>{update(next);show(undefined);}}/>}
     {dialog==='subscription' && current && <SubscriptionDialog screen={current} dashboard={dashboard} onChannels={onChannels} onChannelSaved={onChannelSaved}
       close={()=>show(undefined)} done={s=>{show(undefined);say(s);}}/>}
     {dialog==='compare' && <CompareDetail controls={controls} close={()=>show(undefined)}/>}

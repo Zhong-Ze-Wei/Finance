@@ -163,3 +163,54 @@
 .etf-active-screen button:disabled {opacity:.5;cursor:not-allowed;}
 .etf-diagnostics>div.etf-missing {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px 16px;padding:5px;}
 .etf-missing .etf-link {white-space:normal;text-align:left;}
+
+.modal.modal--logic {width:min(1190px,97vw);max-width:none;}
+.modal--logic button:disabled {opacity:.48;cursor:not-allowed;}
+.logic-sheet {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(275px,.88fr);align-items:start;gap:22px;}
+.logic-sheet>* {min-width:0;}
+.logic-pack,.formula-panel,.logic-rank,.logic-test,.formula-card {display:grid;gap:10px;min-width:0;}
+.logic-sheet>section>.logic-pack,.formula-panel,.logic-rank {padding:16px;border:1px solid var(--border);border-radius:16px;}
+.logic-pack .logic-pack {padding:8px 0 8px 12px;border-left:2px solid color-mix(in srgb,var(--accent) 40%,var(--border));}
+.logic-pack header,.logic-tools,.logic-actions,.logic-number,.formula-panel header,.formula-card footer,.logic-preview {display:flex;align-items:center;flex-wrap:wrap;gap:7px;}
+.logic-pack header,.formula-card header,.logic-preview {justify-content:space-between;}
+.logic-test,.formula-card {border-radius:12px;background:var(--field);padding:10px 12px;gap:5px;}
+.logic-tools button {color:var(--muted);font-size:12px;padding:4px 7px;border-radius:6px;}
+.logic-tools button:hover,.logic-tools [aria-pressed=true] {background:var(--accent-soft);color:var(--accent);}
+.logic-actions {gap:15px;}
+.logic-number {font-size:13px;}
+.logic-number input {width:70px;padding:5px 8px;min-height:34px;}
+.logic-test .etf-atom {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 15px;}
+.logic-test .etf-atom>div:first-child {flex:1;min-width:155px;}
+.logic-test .etf-atom__edit {flex:1.2;min-width:min(250px,100%);}
+.logic-test .etf-segment {background:var(--surface);}
+.logic-test .etf-segment button[aria-pressed=true] {background:var(--accent-soft);}
+.logic-rank {margin-top:15px;font-size:14px;}
+.formula-panel {gap:12px;}
+.formula-panel p,.logic-sheet small,.logic-preview small {font-size:12px;line-height:1.65;color:var(--muted);margin:0;}
+.formula-panel header svg,.formula-panel summary svg {color:var(--accent);}
+.formula-panel header small {margin-left:auto;}
+.formula-panel summary svg {vertical-align:middle;margin-inline:5px;}
+.formula-panel summary {font-size:13px;}
+.formula-card input {min-width:0;width:100%;font-size:13px;padding:8px 10px;background:var(--surface);}
+.formula-card input[spellcheck=false] {font-family:ui-monospace,monospace;}
+.formula-card footer {justify-content:space-between;}
+.formula-card footer button {font-size:12px;}
+.formula-card header button {padding:4px;}
+.formula-card code {color:var(--accent);}
+.logic-preview {position:sticky;bottom:0;gap:10px;background:var(--surface);padding-block:15px 6px;margin-top:18px;border-top:1px solid var(--border);}
+.logic-preview>div {flex:1;min-width:180px;font-size:13px;display:grid;gap:5px;line-height:1.6;max-height:92px;overflow:auto;overflow-wrap:anywhere;}
+.logic-preview [role=alert] {color:var(--negative);}
+@media(max-width:850px){
+  .logic-sheet {grid-template-columns:minmax(0,1fr);gap:12px;}
+  .logic-sheet>section>.logic-pack,.formula-panel,.logic-rank {padding:10px;}
+  .logic-pack .logic-pack {padding-left:6px;}
+}
+@media(max-width:550px){
+  .logic-preview>div {flex-basis:100%;max-height:62px;}
+  .logic-preview .button {flex:1;}
+  .logic-test .etf-atom__edit {flex-wrap:wrap;}
+  .logic-test .etf-atom__edit label {width:auto;flex:1;}
+  .logic-test .etf-atom__edit input {width:55px;}
+  .logic-test .etf-segment button {padding-inline:5px;}
+  .logic-test {padding:8px;}
+}
