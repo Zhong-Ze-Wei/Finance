@@ -129,6 +129,28 @@ test('多日筛选固定历史版本，回放不读后来修订，缺失与未�
     assert.match(top.explain(c.code)!.unknown.join(''),/排名/);
   }finally{b.close();}
 });
+test('多日回放越过最近百条修订，保留当时能见的公式值与缺失状态',()=>{
+  const b=new MarketBook();
+  try{
+    const x=row('510300',500),y=row('159919',200);
+    const missing=row('510500',110,'中证500指数');
+    delete missing.values.dd252;
+    publish(b,7,[x,y,missing]);
+    const ref=publish(b,8,[x,y,{...missing,values:{dd252:-16,med20:120}}]);
+    const spec=readSpec({...standard(),formulas:[{key:'f_depth',name:'距高点',formula:'abs(dd252)'}],
+      where:{during:{days:2,atLeast:2,where:atom('f_depth','gte',10)}}});
+    const visible=b.snapshot(ref.id)!;
+    const late=row('510300',5);late.values.dd252=-1;
+    for(let i=0;i<105;i++)publish(b,8,[{...late,values:{...late.values,med20:i}}]);
+    publish(b,7,[late]);
+    for(let i=0;i<2;i++){
+      const result=screen(b,visible,spec);
+      assert.equal(result.groups[0].count,2);
+      assert.ok(result.uncertainCodes.has(missing.code));
+      assert.equal(result.uncertainCodes.size,1);
+    }
+  }finally{b.close();}
+});
 test('常用中文请求离线可解释，AI 只生成有界条件，缺字段不能删去后执行',async()=>{
   for(const phrase of examples)assert.ok(simpleDraft(phrase)?.spec,phrase);
   const d=simpleDraft(examples[0])!.spec!;

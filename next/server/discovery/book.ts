@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync,mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { gzipSync,gunzipSync } from 'node:zlib';
-import type { MarketInfo,Snapshot,RefreshStatus,DiscoveryRow } from '../../shared/discovery.ts';
+import { factorIds,type MarketInfo,type Snapshot,type RefreshStatus,type DiscoveryRow } from '../../shared/discovery.ts';
 import { mainlandCalendarRange } from '../../shared/mainland-session.ts';
 import { type Packet,type Field } from './feed.ts';
 import { applyYears,historicalYears,calendarConflicts,type CalendarYear } from './calendar.ts';
@@ -14,9 +14,37 @@ export type Directory={day:string;received:string;funds:Listing[];sh:number;sz:n
 const pack=(data:unknown)=>gzipSync(JSON.stringify(data),{level:2});
 const unpack=<T,>(data:unknown)=>JSON.parse(gunzipSync(data as Uint8Array,{maxOutputLength:32_000_000}).toString()) as T;
 export type Inventory = {id:string;raw:string;adj:string;profile:string;actions:string};
+const column=new Map<string,number>(factorIds.map((key,i)=>[key,i]));
+// A 20-session filter must not materialize twenty full catalogs with chart
+// trails and text in every workspace. Keep a single numeric matrix per day
+// in the shared, public market book. Missing data stays NaN internally.
+export class FactorFrame {
+  private starts=new Map<string,number>();
+  private data:Float64Array;
+  constructor(rows:DiscoveryRow[]) {
+    this.data=new Float64Array(rows.length*factorIds.length).fill(NaN);
+    rows.forEach((row,i)=>{
+      if(!row.available)return;
+      const offset=i*factorIds.length;
+      this.starts.set(row.code,offset);
+      for(let k=0;k<factorIds.length;k++){
+        const value=row.values[factorIds[k]];
+        if(value!==undefined)this.data[offset+k]=value;
+      }
+    });
+  }
+  value(code:string,key:string) {
+    const start=this.starts.get(code),k=column.get(key);
+    if(start===undefined||k===undefined)return;
+    const v=this.data[start+k];
+    return Number.isFinite(v)?v:undefined;
+  }
+  has(code:string) {return this.starts.has(code);}
+}
 export class MarketBook {
   db:DatabaseSync;
   private cached?:Snapshot;
+  private frames=new Map<string,FactorFrame>();
   constructor(file=':memory:') {
     if(file!==':memory:') mkdirSync(dirname(file),{recursive:true,mode:0o700});
     this.db=new DatabaseSync(file);
@@ -98,8 +126,29 @@ export class MarketBook {
     const row=this.db.prepare('SELECT data FROM snapshots WHERE id=?').get(info.id);
     if (!row) return undefined;
     const result={info,rows:unpack<DiscoveryRow[]>(row.data)};
-    if(!id) this.cached=result;
+    this.cached=result;
     return result;
+  }
+  priorFrame(day:string,seen:MarketInfo) {
+    if(day>=seen.day)return;
+    // Select by market date AND publication order. A later correction must
+    // not leak into a historical preview, even with equal timestamps.
+    const match=this.db.prepare(
+      "SELECT id FROM snapshots WHERE day=? AND published<=? AND rowid < (SELECT rowid FROM snapshots WHERE id=?) "+
+      "AND json_extract(info,'$.complete')=1 ORDER BY revision DESC LIMIT 1"
+    ).get(day,seen.publishedAt,seen.id);
+    if(!match)return;
+    const id=String(match.id);
+    let frame=this.frames.get(id);
+    if(frame)this.frames.delete(id);
+    else {
+      const row=this.db.prepare('SELECT data FROM snapshots WHERE id=?').get(id);
+      if(!row)return;
+      frame=new FactorFrame(unpack<DiscoveryRow[]>(row.data));
+      if(this.frames.size>=20)this.frames.delete(this.frames.keys().next().value!);
+    }
+    this.frames.set(id,frame);
+    return frame;
   }
   publish(input:Omit<MarketInfo,'id'|'revision'|'publishedAt'>,rows:DiscoveryRow[],at:Date) {
     const data=pack(rows);

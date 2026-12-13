@@ -2,7 +2,8 @@ import { AppError } from '../domain.ts';
 import { factors,type Factor,type FactorValues } from '../../shared/discovery.ts';
 import type { Formula } from '../../shared/screen.ts';
 
-type Eval = (row:FactorValues,custom:Record<string,number>)=>number|undefined;
+type Inputs=FactorValues|((key:Factor)=>number|undefined);
+type Eval = (row:Inputs,custom:Record<string,number>)=>number|undefined;
 type Expr = {unit:string; read:Eval};
 const reject=(s:string):never=>{throw new AppError('因子公式 · '+s,422,'FACTOR_INVALID');};
 function combine(fn:(values:number[])=>number,args:Expr[],unit:string):Expr {
@@ -48,7 +49,7 @@ function parse(text:string,custom:Map<string,string>):Expr {
       expect(',');const b=add(depth+1);expect(')');
       return combine(v=>key==='max'?Math.max(...v):Math.min(...v),[a,b],same(a.unit,b.unit));
     }
-    if(Object.hasOwn(factors,key))return {unit:factors[key as Factor].unit,read:r=>r[key as Factor]};
+    if(Object.hasOwn(factors,key))return {unit:factors[key as Factor].unit,read:r=>typeof r==='function'?r(key as Factor):r[key as Factor]};
     if(custom.has(key))return {unit:custom.get(key)!,read:(_r,c)=>c[key]};
     return reject('未知字段或循环依赖 '+key.slice(0,40));
   }
@@ -81,7 +82,7 @@ export function compile(formulas:Formula[]) {
     const expr=parse(formula,units);
     steps.set(key,expr);units.set(key,expr.unit);
   }
-  return (values:FactorValues)=>{
+  return (values:Inputs)=>{
     const result:Record<string,number>={};
     for(const [key,expr] of steps) {
       const v=expr.read(values,result);

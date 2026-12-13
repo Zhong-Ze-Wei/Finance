@@ -1,6 +1,6 @@
-import {type DiscoveryRow,type Snapshot,type FactorValues} from '../../shared/discovery.ts';
+import {type DiscoveryRow,type Snapshot} from '../../shared/discovery.ts';
 import {type Condition,type Explanation,type ScreenSpec,type ScreenResult,type Candidate,describe,rowKey,valueOf} from '../../shared/screen.ts';
-import type { MarketBook } from './book.ts';
+import type { FactorFrame, MarketBook } from './book.ts';
 import { compile } from './expression.ts';
 
 export type Tri=boolean|null;
@@ -46,15 +46,11 @@ function inScope(r:DiscoveryRow,s:ScreenSpec) {
   return !s.query || s.query.toLowerCase().split(/[、,\s，]+/).filter(Boolean).some(q=>haystack.includes(q));
 }
 function readHistory(book:MarketBook,snapshot:Snapshot,days:number) {
-  const previous=new Map<number,Map<string,FactorValues>>();
-  if(days>1) {
-    const infos=book.recent(100).filter(it=>it.complete && it.publishedAt<=snapshot.info.publishedAt);
-    for(let i=1;i<days;i++) {
-      const date=snapshot.info.baseDays.at(-1-i);
-      const id=date && infos.find(it=>it.day===date)?.id;
-      const past=id && book.snapshot(id);
-      if(past)previous.set(i,new Map(past.rows.filter(r=>r.available).map(r=>[r.code,r.values])));
-    }
+  const previous=new Map<number,FactorFrame>();
+  for(let i=1;i<days;i++) {
+    const date=snapshot.info.baseDays.at(-1-i);
+    const frame=date && book.priorFrame(date,snapshot.info);
+    if(frame)previous.set(i,frame);
   }
   return previous;
 }
@@ -81,9 +77,13 @@ export function screen(book:MarketBook,snapshot:Snapshot,spec:ScreenSpec) {
     return (field,i)=>{
       if(!row.available)return;
       if(!i)return valueOf(row,field);
-      const values=history.get(i)?.get(row.code);
-      if(!values)return;
-      if(!prev.has(i))prev.set(i,{...values,...calculate(values)});
+      const frame=history.get(i);
+      if(!frame)return;
+      if(!field.startsWith('f_'))return frame.value(row.code,field);
+      if(!prev.has(i)){
+        if(!frame.has(row.code))return;
+        prev.set(i,calculate(key=>frame.value(row.code,key)));
+      }
       return prev.get(i)![field];
     };
   }
