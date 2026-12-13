@@ -1,0 +1,4 @@
+edgartools==6.2.0
+openbb-core==2.0.1
+openbb-nasdaq==2.0.0
+openbb-news==2.0.0

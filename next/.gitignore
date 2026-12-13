@@ -1,0 +1,14 @@
+node_modules/
+dist/
+data/
+data-*/
+.env
+coverage/
+artifacts/
+
+# Machine-local deployment evidence, credentials and databases
+/deploy/huawei/deployment.txt
+.env.*
+!.env.example
+*.sqlite*
+*.db

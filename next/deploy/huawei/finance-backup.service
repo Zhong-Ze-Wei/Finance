@@ -1,0 +1,7 @@
+[Unit]
+Description=Consistent Finance SQLite backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/finance-backup
+UMask=0077

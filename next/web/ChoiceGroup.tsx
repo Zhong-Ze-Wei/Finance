@@ -1,0 +1,6 @@
+import { useId, useState } from 'react';
+export default function ChoiceGroup<T extends string>({label,value,options,onChange,disabled=false,searchable=false}:{label:string;value:T;options:Array<{value:T;label:string;detail?:string;disabled?:boolean}>;onChange:(value:T)=>void;disabled?:boolean;searchable?:boolean}) {
+ const id=useId(),[query,setQuery]=useState('');
+ const visible=options.filter(o=>!query || `${o.label} ${o.detail||''}`.toLowerCase().includes(query.toLowerCase()));
+ return <fieldset className={`choice-field ${searchable?'choice-field--search':''}`} disabled={disabled}><legend>{label}</legend>{searchable&&<input type="search" aria-label={`搜索${label}`} value={query} onChange={e=>setQuery(e.target.value)} placeholder="输入名称或代码"/>}<div className="choice-group">{visible.map(option=><label key={option.value} className={`choice ${value===option.value?'is-active':''} ${option.disabled?'is-disabled':''}`}><input type="radio" name={id} value={option.value} checked={value===option.value} disabled={option.disabled} onChange={()=>onChange(option.value)}/><span>{option.label}{option.detail&&<small>{option.detail}</small>}</span></label>)}{!visible.length&&<span className="muted">没有匹配的选项</span>}</div></fieldset>;
+}

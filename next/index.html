@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101615" />
+    <meta name="description" content="轻量持仓观察：长期追踪 ETF 与数字资产，记录变化、规则与提醒。" />
+    <meta name="finance-shell" content="public" />
+    <title>持仓观察 · 长期有据</title>
+    <script>
+      (() => {
+        if (window.history) window.history.scrollRestoration = 'manual';
+        if (new URLSearchParams(location.hash.slice(1)).get('invite')) return;
+        try {
+          const workspace = sessionStorage.getItem('finance-expected-workspace');
+          const token = sessionStorage.getItem('holdings-observer-token') || '';
+          const suffix = workspace && workspace !== 'owner' ? ':' + workspace : '';
+          const selection = localStorage.getItem('observer-selected-asset' + suffix) || '';
+          const range = localStorage.getItem('finance-chart-daily-range' + suffix);
+          const days = ['0', '30', '90', '180'].includes(range) ? range : '90';
+          const path = '/dashboard?view=workspace&initialChart=' + encodeURIComponent(selection) + '&technical=defer&chartDays=' + days;
+          const headers = new Headers();
+          if (workspace) headers.set('X-Finance-Workspace', workspace);
+          if (token) headers.set('Authorization', 'Bearer ' + token);
+          const pending = fetch('%BASE_URL%api/v1' + path, {
+            headers, credentials: 'same-origin', cache: 'no-store', priority: 'high', signal: AbortSignal.timeout(12_000),
+          });
+          pending.catch(() => {});
+          window.takeFinanceDashboard = (requestedPath, expectedWorkspace, expectedToken) => {
+            delete window.takeFinanceDashboard;
+            if (requestedPath === path && expectedWorkspace === workspace && expectedToken === token) return pending;
+          };
+        } catch { /* The application can request the dashboard after startup. */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"><main style="min-height:100dvh;display:grid;place-items:center;background:#101115;color:#a2a5b3;font:14px system-ui,sans-serif"><span role="status">正在打开持仓观察…</span></main></div>
+    <script type="module" src="/web/main.tsx"></script>
+  </body>
+</html>

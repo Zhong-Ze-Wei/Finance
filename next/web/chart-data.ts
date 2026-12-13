@@ -1,0 +1,85 @@
+import { Decimal } from 'decimal.js';
+import type { Bar } from '../shared/contracts.ts';
+
+const dayMs = 86_400_000;
+
+export function chartBars(bars: Bar[], days: number | null): Bar[] {
+  const candidates = bars.filter(bar => Number.isFinite(Date.parse(bar.time)) && [bar.open, bar.high, bar.low, bar.close].every(value => Number.isFinite(Number(value)) && Number(value) > 0) && Number(bar.high) >= Math.max(Number(bar.open), Number(bar.close)) && Number(bar.low) <= Math.min(Number(bar.open), Number(bar.close)));
+  const valid = [...new Map(candidates.map(bar => [Date.parse(bar.time), bar])).values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  return limitChartBars(valid, days);
+}
+
+export function limitChartBars(available: Bar[], days: number | null, endTime?: string | null): Bar[] {
+  if (!available.length || (!days && !endTime)) return available;
+  const end = Date.parse(endTime || available.at(-1)!.time);
+  if (!Number.isFinite(end)) return [];
+  const start = days ? end - days * dayMs : -Infinity;
+  return available.slice(barBoundary(available, start), barBoundary(available, end, true));
+}
+
+function barBoundary(bars: Bar[], time: number, inclusive = false): number {
+  let low = 0, high = bars.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const at = Date.parse(bars[middle].time);
+    if (at < time || inclusive && at === time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** A panned viewport stays on the same candle count when another page is prepended. */
+export function pannedChartBars(bars: Bar[], endTime: string, count: number): Bar[] {
+  const end = barBoundary(bars, Date.parse(endTime), true) || Math.min(count, bars.length);
+  return bars.slice(Math.max(0, end - count), end);
+}
+
+export function chartRangeWindow(bars: Bar[], days: number, previousEnd: string | null, pinnedTime: string | null) {
+  const latest = bars.at(-1);
+  if (!latest || !days) return null;
+  const end = pinnedTime ? Date.parse(pinnedTime) + days * dayMs / 2 : Date.parse(previousEnd ?? latest.time);
+  const index = Math.max(0, barBoundary(bars, end, true) - 1);
+  const bar = bars[index];
+  return bar === latest ? null : {endTime:bar.time, days};
+}
+
+export function barDate(bar: Bar, intraday=false): string { if(intraday) return new Date(bar.time).toISOString().slice(0,16).replace('T',' ')+' UTC'; return bar.sessionDate || bar.time.slice(0, 10); }
+
+/** Show the actual series bounds when the available history is shorter than the selected window. */
+export function chartCoverageNote(available: Bar[], days: number, intraday = false): string | null {
+  const first = available[0], last = available.at(-1);
+  if (!days || !first || !last) return null;
+  const start = Date.parse(first.time), end = Date.parse(last.time);
+  // A regular daily series may start one trading day after the cutoff. Allow a
+  // weekend/holiday gap at the beginning so it doesn't look like missing data.
+  const tolerance = intraday ? 0 : Math.min(days, 7) * dayMs;
+  if (end - start >= days * dayMs - tolerance && first !== last) return null;
+  const from = barDate(first, intraday), to = barDate(last, intraday);
+  return first === last ? `目前仅有一根已收盘行情 · ${from}` : `现有历史较短 · ${from} 至 ${to}`;
+}
+
+/** Price change between the first and last visible close. */
+export function chartCloseChange(bars: Bar[]): string | null {
+  const first = bars[0], last = bars.at(-1);
+  if (bars.length < 2 || !first || !last) return null;
+  const change = new Decimal(last.close).minus(first.close).div(first.close).mul(100);
+  return change.toSignificantDigits(12).toFixed();
+}
+
+export function selectedBarIndex(bars: Bar[], activeTime: string | null): number {
+  if (!activeTime) return bars.length - 1;
+  const index = barBoundary(bars, Date.parse(activeTime));
+  return bars[index]?.time === activeTime ? index : bars.length - 1;
+}
+
+export function stepChartSelection(bars: Bar[], visible: Bar[], time: string, direction: -1 | 1) {
+  if (!visible.length) return undefined;
+  const next = selectedBarIndex(visible, time) + direction;
+  if (visible[next]) return { bar: visible[next] };
+  const end = selectedBarIndex(bars, visible.at(-1)!.time);
+  const target = next < 0 ? end - visible.length : end + 1;
+  const bar = bars[target];
+  if (!bar) return undefined;
+  const nextEnd = end + direction;
+  return {bar, viewport: nextEnd === bars.length - 1 ? null : {endTime: bars[nextEnd].time, count: visible.length}};
+}

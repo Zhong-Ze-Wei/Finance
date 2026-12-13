@@ -1,0 +1,19 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import App from './App.tsx';
+import './styles.css';
+import './studio.css';
+import './workspace.css';
+import './market-pages.css';
+
+// A new visit or reload should open the cards and large chart, including after reading a long answer.
+window.history.scrollRestoration = 'manual';
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const registerShell = () => {
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}finance-shell.js`, { updateViaCache: 'none' }).catch(() => {});
+  };
+  if (document.readyState === 'complete') registerShell();
+  else window.addEventListener('load', registerShell, { once: true });
+}

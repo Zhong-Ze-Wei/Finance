@@ -1,0 +1,20 @@
+.modal__backdrop--sheet > .modal--company-research { width: min(740px, 100%); }
+.company-research__search { display: flex; align-items: flex-end; gap: 10px; }
+.company-research__search .field { flex: 1; min-width: 0; margin: 0; }
+.company-research__search .button { flex-shrink: 0; }
+.company-research__results { display: grid; gap: 18px; margin-top: 22px; }
+.company-research__results h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.company-research__results p, .company-research__hint { margin: 5px 0; color: var(--muted); font-size: 13px; }
+.company-research__section { border-top: 1px solid var(--border); padding-top: 14px; min-width: 0; }
+.company-research__table { width: 100%; margin-top: 8px; border-collapse: collapse; text-align: left; font-size: 13px; }
+.company-research__table td, .company-research__table th { padding: 7px 4px; border-bottom: 1px solid var(--border-soft); }
+.company-research__table td { font-variant-numeric: tabular-nums; }
+.company-research__links, .company-research__peers, .company-research__news { list-style: none; padding: 0; margin: 9px 0 0; }
+.company-research__links li, .company-research__peers li { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.company-research__links li { justify-content: space-between; }
+.company-research__links span, .company-research__peers span { color: var(--muted); font-size: 13px; }
+.company-research__peers .button { min-width: 68px; }
+.company-research__news li + li { border-top: 1px solid var(--border-soft); padding-top: 8px; margin-top: 8px; }
+.company-research__section details { margin: 8px 0; }
+.company-research__section summary { cursor: pointer; }
+.company-research__issues { color: var(--muted); font-size: 13px; padding-left: 18px; margin: 0; }

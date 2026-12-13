@@ -1,0 +1,28 @@
+[Unit]
+Description=Finance holdings observer
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=finance
+Group=finance
+WorkingDirectory=/opt/finance/current
+EnvironmentFile=/etc/finance/finance.env
+ExecStart=/opt/node-v24.21.0-linux-x64/bin/node --dns-result-order=ipv4first --no-network-family-autoselection server/index.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/finance
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target
