@@ -119,3 +119,44 @@ export function windowIndices(bars:Bar[],shown:Bar[]) {
   if (!shown.length)return {start:0,end:0};
   return {start:selectedBarIndex(bars,shown[0].time),end:selectedBarIndex(bars,shown.at(-1)!.time)};
 }
+
+// Locate boundaries on the candles actually plotted. Uniform calendar-day
+// arithmetic would put a label on a holiday or in a trading suspension.
+export function timeTicks(bars: Bar[], width: number, intraday=false) {
+  const ticks: {index:number;label:string}[]=[];
+  if(bars.length<4 || width<244)return ticks;
+  const first=barDate(bars[0],intraday),last=barDate(bars.at(-1)!,intraday);
+  const days=(Date.parse(last.slice(0,10))-Date.parse(first.slice(0,10)))/dayMs;
+  const slots=Math.min(18,Math.max(1,Math.floor((width-142)/90)));
+  const perSlot=days/slots;
+  const years=perSlot>220 || days>1800;
+  const months=!years && (perSlot>24 || days>160);
+  const step=years?(perSlot>1100?5:perSlot>480?2:1):months?(perSlot>120?6:perSlot>62?3:perSlot>36?2:1):1;
+  const x=(index:number)=>(index+.5)*width/bars.length;
+  const place=(index:number,label:string,edge=106)=>{
+    const prev=ticks.at(-1);
+    if(x(index)<edge || x(index)>width-edge || (prev && (label===prev.label || x(index)-x(prev.index)<83)))return;
+    ticks.push({index,label});
+  };
+  if(years||months){
+    let prev=first;
+    for(let i=1;i<bars.length-1;i++){
+      const date=barDate(bars[i],intraday);
+      if(years && date.slice(0,4)!==prev.slice(0,4) && +date.slice(0,4)%step===0)place(i,date.slice(0,4));
+      if(months && date.slice(0,7)!==prev.slice(0,7) && (+date.slice(5,7)-1)%step===0)place(i,date.slice(0,7));
+      prev=date;
+    }
+  }else{
+    const n=Math.min(slots,bars.length-2);
+    for(let k=1;k<=n;k++) {
+      const i=Math.round(k*(bars.length-1)/(n+1));
+      const date=barDate(bars[i],intraday);
+      place(i,intraday?date.slice(days?5:11,16):date.slice(5,10),intraday&&days?131:106);
+    }
+  }
+  if(!ticks.length && width>=250){
+    const mid=Math.floor(bars.length/2),date=barDate(bars[mid],intraday);
+    place(mid,intraday?date.slice(days?5:11,16):date.slice(0,years||months?7:10),intraday&&days?131:106);
+  }
+  return ticks;
+}

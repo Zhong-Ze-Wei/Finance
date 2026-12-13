@@ -5,7 +5,7 @@ import {Store} from './store.ts';
 import {getSettings,saveSettings} from './domain.ts';
 import {intervalStudy,askInterval} from './research-interval.ts';
 import {clientObservation,observation,observe} from './observation.ts';
-import {rollBars,resolvePeriod} from '../web/chart-data.ts';
+import {rollBars,resolvePeriod,timeTicks} from '../web/chart-data.ts';
 import {toBar} from './discovery/sources.ts';
 import {mainlandPage} from './chart-history.ts';
 import {watchInstrument,templates} from '../shared/screen.ts';
@@ -127,4 +127,18 @@ test('匿名统计按上海日期分桶，排除测试、预览、敏感输入�
     assert.ok(!JSON.stringify(view).includes('example.invalid'));
     assert.deepEqual(observation(other,when,1).totals,{});
   }finally{s.close();other.close();}
+});
+
+test('十年图在真实年度首根 K 线上标注年份，小屏减少刻度，分时沿用 UTC',()=>{
+  const months=Array.from({length:121},(_,k)=>{
+    const time=new Date(Date.UTC(2016,k+11,26)).toISOString();
+    return {open:'1',close:'1',high:'1',low:'1',time,sessionDate:time.slice(0,10)};
+  });
+  const annual=timeTicks(months,1300);
+  assert.ok(annual.length>=7);
+  for(const tick of annual)assert.equal(months[tick.index].sessionDate.slice(0,7),tick.label+'-01');
+  assert.ok(timeTicks(months,275).length<annual.length);
+  assert.deepEqual(timeTicks(months,210),[]);
+  const hour=months.slice(0,24).map((m,k)=>({...m,time:new Date(Date.UTC(2026,2,4,k)).toISOString()}));
+  for(const tick of timeTicks(hour,680,true))assert.equal(tick.label,hour[tick.index].time.slice(11,16));
 });

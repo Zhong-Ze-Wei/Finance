@@ -144,6 +144,7 @@ try {
         if(touch)await exitDialog();
         await page.waitForFunction(()=>document.querySelector('.market-chart__axis') && [...document.querySelectorAll('.market-chart__axis')].some(el=>/201[56]-/.test(el.textContent)));
         await screen('decade');
+        if(width===1440)assert.ok(await find('.market-chart__time-tick text').count()>=6);
         const plot=find('.market-chart__svg').first();
         const frame=await plot.boundingBox();
         const a=Math.round(frame.x+frame.width*.18),b=Math.round(frame.x+frame.width*.61),y=Math.round(frame.y+frame.height*.46);

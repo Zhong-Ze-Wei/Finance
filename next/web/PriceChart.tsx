@@ -9,7 +9,7 @@ import { barDate, chartBars, chartCloseChange, chartCoverageNote, chartRangeWind
 import { targetPlacement } from './price-target.ts';
 import { track } from './usage.ts';
 import { TimeNavigator } from './TimeNavigator.tsx';
-import { periodKey,rollBars,resolvePeriod,type Resolution } from './chart-data.ts';
+import { periodKey,rollBars,resolvePeriod,timeTicks,type Resolution } from './chart-data.ts';
 import { Modal } from './Modal.tsx';
 
 const IntervalDesk=lazy(()=>import('./IntervalDesk.tsx'));
@@ -299,6 +299,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   const axisDate = (bar: Bar) => intraday ? barDate(bar, true).slice(5, 16) : barDate(bar);
   const firstDate = valid[0] ? axisDate(valid[0]) : '';
   const lastDate = valid.length ? axisDate(valid.at(-1)!) : '';
+  const ticks=useMemo(()=>timeTicks(valid,plotWidth,intraday),[valid,plotWidth,intraday]);
   const hideFirstDate = showReadout && dateLeft < 14 + firstDate.length * 8;
   const hideLastDate = showReadout && dateLeft + dateWidth > plotWidth + 2 - lastDate.length * 8;
   function pointerIndex(clientX: number, frame: DOMRect) {
@@ -497,6 +498,14 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
         onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onKeyDown={handleChartKey}>
         <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--accent)" stopOpacity=".22"/><stop offset="100%" stopColor="var(--accent)" stopOpacity="0"/></linearGradient></defs>
         {grid}
+        {ticks.map(({index,label:text})=>{
+          const center=x(index),half=text.length*3.8+7;
+          const covered=showReadout && center+half>dateLeft && center-half<dateLeft+dateWidth;
+          return <g aria-hidden="true" key={index} className="market-chart__time-tick">
+            <line x1={center} x2={center} y1={22} y2={bottom+4} stroke="var(--border)" strokeOpacity=".44" strokeDasharray="2 5"/>
+            {!covered && <text className="market-chart__axis" x={center} y={height-10} textAnchor="middle">{text}</text>}
+          </g>;
+        })}
         {canSelect && selection && <rect aria-hidden x={x(Math.min(...selection))-step/2} y={12}
           width={Math.max(1,Math.abs(selection[1]-selection[0])+1)*step} height={Math.max(1,bottom-12)}
           fill="var(--accent)" fillOpacity=".14" stroke="var(--accent)" strokeDasharray="4 3"/>}
