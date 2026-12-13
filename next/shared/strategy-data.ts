@@ -14,8 +14,6 @@ export interface StrategyFundCoverage {
   actions: StrategyFundAction[];
 }
 
-const coveredStart = Date.parse(mainlandCalendarRange.from);
-const coveredEnd = Date.parse(mainlandCalendarRange.to);
 const isoDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 export function strategyCalendar(instrument: Instrument): StrategyCalendar {
@@ -34,7 +32,7 @@ export function strategyGap(calendar: StrategyCalendar, after: string, before: s
   if (first > last) return null;
   if (calendar === 'utc-daily') return { after, before, from: isoDay(first), to: isoDay(last), missingDays: (last - first) / dayMs + 1 };
   let from = '', to = '', missingDays = 0;
-  for (let day = Math.max(coveredStart, first); day <= Math.min(coveredEnd, last); day += dayMs) {
+  for (let day = Math.max(Date.parse(mainlandCalendarRange.from), first); day <= Math.min(Date.parse(mainlandCalendarRange.to), last); day += dayMs) {
     if (mainlandClosure(day)) continue;
     const date = isoDay(day);
     if (suspended?.has(date)) continue;
@@ -47,7 +45,7 @@ export function strategyGap(calendar: StrategyCalendar, after: string, before: s
 
 export function strategyRangeClipped(calendar: StrategyCalendar, firstExcluded: number, lastExcluded: number, suspended?: Set<string>) {
   if (firstExcluded > lastExcluded) return false;
-  if (calendar !== 'mainland' || firstExcluded < coveredStart || lastExcluded > coveredEnd) return true;
+  if (calendar !== 'mainland' || firstExcluded < Date.parse(mainlandCalendarRange.from) || lastExcluded > Date.parse(mainlandCalendarRange.to)) return true;
   for (let day = firstExcluded; day <= lastExcluded; day += dayMs) {
     if (!mainlandClosure(day) && !suspended?.has(isoDay(day))) return true;
   }

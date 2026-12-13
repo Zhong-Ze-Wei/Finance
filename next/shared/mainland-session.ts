@@ -29,7 +29,23 @@ const holidayRanges = [
   ['2026-10-01', '2026-10-07'],
 ].map(([start,end]) => [Date.parse(start),Date.parse(end)] as const);
 
-export const mainlandCalendarRange = { from: '2021-01-01', to: '2026-12-31' } as const;
+export const mainlandCalendarRange = { from: '2021-01-01', to: '2026-12-31' };
+const extensions = new Set<number>();
+
+// Installed once at startup and again after a verified annual bulletin. Never
+// extrapolate the next year's holidays from the days of the week.
+export function extendMainlandCalendar(year:number, closed:string[]) {
+  if (!Number.isInteger(year) || year<1999 || year>2100 || !Array.isArray(closed) || closed.length<5 || closed.length>36) return false;
+  const earlier = year===Number(mainlandCalendarRange.from.slice(0,4))-1;
+  const later = year===Number(mainlandCalendarRange.to.slice(0,4))+1;
+  if (!earlier && !later) return false;
+  if (closed.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d) || !d.startsWith(year+'-') ||
+    !Number.isFinite(Date.parse(d)) || !new Date(d).toISOString().startsWith(d))) return false;
+  for (const d of closed) extensions.add(Date.parse(d));
+  if (earlier) mainlandCalendarRange.from=year+'-01-01';
+  if (later) mainlandCalendarRange.to=year+'-12-31';
+  return true;
+}
 
 export function mainlandTime(timestamp: number) {
   const fields = Object.fromEntries(shanghai.formatToParts(timestamp).map(({ type, value }) => [type, value]));
@@ -41,7 +57,7 @@ export function mainlandTime(timestamp: number) {
 }
 
 export function mainlandClosure(day: number) {
-  if (holidayRanges.some(([start,end]) => day >= start && day <= end)) return '节假日休市';
+  if (extensions.has(day) || holidayRanges.some(([start,end]) => day >= start && day <= end)) return '节假日休市';
   const weekday = new Date(day).getUTCDay();
   return weekday === 0 || weekday === 6 ? '周末休市' : null;
 }
