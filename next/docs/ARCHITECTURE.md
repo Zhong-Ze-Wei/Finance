@@ -1,5 +1,11 @@
 # 总体架构
 
+## ETF 发现与看盘
+
+[市场任务](../server/discovery/background.ts)维护独立的公开行情库。鉴权后的工作区共享日线和冻结的特征快照。个人筛选、订阅、通知、复核和统计仍从当前工作区读取。[同一个筛选器](../server/discovery/screener.ts)服务界面、API、条件预览和定时比较。收盘任务可以单独关闭，价格监控继续按个人设置轮询。
+
+设计和运维见[收盘系统](adr/0020-market-eod.md)、[订阅与统计](adr/0021-discovery-runtime.md)和[交付说明](etf-discovery/06-delivery.md)。
+
 ## 现状
 
 个人模式使用服务端密码或管理令牌，浏览器会话储存在 sessions 集合。开启邀请制后，原数据库仍由现有所有者使用，成员各用独立 SQLite。账户注册表单独保存密码摘要、邀请、撤销状态和主题。工作区服务复用现有业务、监控和投递代码，使用各自的 SQLite 文件。参见 [自托管工作区](adr/0005-managed-self-hosted-workspaces.md)。
