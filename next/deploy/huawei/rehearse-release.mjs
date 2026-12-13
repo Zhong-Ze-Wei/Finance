@@ -1,17 +1,20 @@
 /** Exercise an already trusted release archive against a temporary loopback
- * database. The optional prior Git revision is the local pre-upgrade build. */
+ * database. Use either a previous Git revision or a sealed historical archive
+ * with its independently recorded digest to exercise the actual upgrade. */
 import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {copyFile,mkdir,mkdtemp,readFile,rm,symlink} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
-const [input,prior]=process.argv.slice(2);
-assert.ok(input && (!prior || /^[0-9a-f]{7,40}$/.test(prior)),'Pass <trusted release folder> [local prior commit]');
+const [input,prior,digest]=process.argv.slice(2);
+assert.ok(input && (!digest?(!prior||/^[0-9a-f]{7,40}$/.test(prior)):
+  (prior?.endsWith('.tar.gz')&&/^[0-9a-f]{64}$/.test(digest))),
+  'Pass <trusted release folder> [local prior commit | sealed prior archive and its expected SHA-256]');
 const bundle=resolve(input);
 const ops=fileURLToPath(new URL('.',import.meta.url));
 const root=resolve(ops,'../..');
@@ -54,12 +57,23 @@ try {
   await symlink(deps,join(app,'node_modules'),'dir');
   if(prior){
     await mkdir(old);
-    const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
-    const prefix=git('rev-parse','--show-prefix').replace(/\/$/,'');
-    const tree=prior+(prefix?':'+prefix:'');
-    const source=join(base,'prior.tar');
-    git('-C',git('rev-parse','--show-toplevel'),'archive','--format=tar','--output='+source,tree,'server','shared','package.json','package-lock.json');
-    execFileSync('tar',['-xf',source,'-C',old]);
+    if(digest){
+      const source=join(base,'prior.tar.gz');
+      const contents=await readFile(resolve(prior));
+      assert.equal(createHash('sha256').update(contents).digest('hex'),digest,'Unexpected prior release digest');
+      await writeFile(source,contents,{mode:0o600,flag:'wx'});
+      execFileSync('python3',[join(ops,'seal-release.py'),'verify',source]);
+      execFileSync('tar',['-xzf',source,'-C',old]);
+      const index=await readFile(join(old,'dist/index.html'),'utf8');
+      console.log('Checked prior archive',digest.slice(0,12),index.match(/index-[\w-]+\.js/)?.[0]);
+    }else{
+      const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+      const prefix=git('rev-parse','--show-prefix').replace(/\/$/,'');
+      const tree=prior+(prefix?':'+prefix:'');
+      const source=join(base,'prior.tar');
+      git('-C',git('rev-parse','--show-toplevel'),'archive','--format=tar','--output='+source,tree,'server','shared','package.json','package-lock.json');
+      execFileSync('tar',['-xf',source,'-C',old]);
+    }
     assert.deepEqual(await readFile(join(old,'package-lock.json')),await readFile(join(app,'package-lock.json')),'Use identical locked runtime dependencies for the offline rehearsal');
     await symlink(deps,join(old,'node_modules'),'dir');
   }
