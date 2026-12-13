@@ -1,0 +1,183 @@
+/** Exercise the built /finance/ app using a scratch, authenticated loopback tenant. No provider keys or outbound delivery. */
+import {strict as assert} from 'node:assert';
+import {randomBytes} from 'node:crypto';
+import {mkdir,mkdtemp,copyFile,rm} from 'node:fs/promises';
+import {once} from 'node:events';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import express from 'express';
+import {createApplication} from '../server/app.ts';
+import {MarketBook} from '../server/discovery/book.ts';
+import {toBar} from '../server/discovery/sources.ts';
+import {createPosition,getSettings,saveSettings} from '../server/domain.ts';
+import {Store} from '../server/store.ts';
+import {watchInstrument} from '../shared/screen.ts';
+import {examples} from '../shared/screen-draft.ts';
+
+const [seed,dist='dist',out]=process.argv.slice(2);
+assert.ok(seed?.endsWith('/market.sqlite'),'Pass a closed, public-data-only market.sqlite seed');
+const {chromium}=await import(process.env.FINANCE_PLAYWRIGHT_MODULE??'playwright');
+if(out)await mkdir(out,{recursive:true});
+const dir=await mkdtemp(join(tmpdir(),'finance-discovery-qa-'));
+await copyFile(seed,join(dir,'market.sqlite'));
+const market=new MarketBook(join(dir,'market.sqlite'));
+const snapshot=market.snapshot();
+assert.ok(snapshot?.info.complete);
+const token=randomBytes(32).toString('hex');
+const errors=[];
+const browser=await chromium.launch({executablePath:process.env.FINANCE_CHROMIUM_PATH});
+try {
+  const sizes=[[1440,900,2],[1280,720,6],[1920,1080,7],[2560,1080,1],[1024,768,19],[390,844,1],[320,470,2]];
+  for(const [width,height,count] of sizes){
+    const touch=width<600;
+    const context=await browser.newContext({viewport:{width,height},hasTouch:touch,isMobile:touch,serviceWorkers:'block',timezoneId:'Asia/Taipei'});
+    const store=new Store();
+    const cfg=getSettings(store);cfg.news.enabled=true;saveSettings(store,cfg);
+    const first=snapshot.rows.find(r=>r.code==='510300');
+    const universe=[first,...snapshot.rows.filter(r=>r!==first&&r.comparable>300)];
+    for(const item of universe.slice(0,count)){
+      const instrument=watchInstrument(item);
+      store.put('instruments',instrument);
+      const pos=createPosition({holdingEnabled:false},instrument.id);
+      store.put('positions',pos);
+      const bars=market.packet(instrument.priceId).history.value.rows.slice(-300).map(toBar);
+      store.put('bars',{id:instrument.id,bars,fetchedAt:new Date().toISOString(),closingSession:snapshot.info.day});
+      store.put('quotes',{id:instrument.id,instrumentId:instrument.id,price:String(item.values.price),currency:'CNY',asOf:bars.at(-1).time,
+        receivedAt:new Date().toISOString(),source:'已收盘',quality:'stale',changePercent:String(item.values.ret1)});
+    }
+    const forbid=async()=>{throw new Error('Isolated acceptance does not call providers');};
+    // Simulate a completed pulse for the working layout. Keep one case with
+    // an interrupted scheduler to check the additional status notice.
+    if(width!==1280){
+      store.put('meta',{id:'scheduler',lastTickAt:new Date().toISOString()});
+      store.put('meta',{id:'poll',at:new Date().toISOString()});
+    }
+    const app=express();
+    const service=createApplication({store,market,token,serverAiKey:'',publicBasePath:'/finance',staticDir:resolve(dist),fetchImpl:forbid,
+      canDeliver:()=>false,engineOptions:{quoteFetcher:forbid,barFetcher:async i=>(market.packet(i.priceId).history?.value.rows??[]).slice(-300).map(toBar)}});
+    app.use('/finance',service.app);
+    const server=app.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const url='http://127.0.0.1:'+server.address().port+'/finance/';
+    await context.addInitScript(({token,theme})=>{sessionStorage.setItem('holdings-observer-token',token);localStorage.setItem('finance-theme',theme);},
+      {token,theme:width===390||width===1920?'midnight':'paper'});
+    const page=await context.newPage();
+    page.setDefaultTimeout(6500);
+    const find=(str)=>page.locator(str);
+    const btn=(name)=>page.getByRole('button',{name,exact:true});
+    const capture=async stage=>{
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+      if(out)await page.screenshot({path:join(out,width+'-'+stage+'.png'),animations:'disabled'});
+    };
+    const bounds=async stage=>{
+      const metrics=await page.evaluate(()=>{
+        const card=document.querySelector('.asset-card')?.getBoundingClientRect();
+        const plot=document.querySelector('.market-chart__svg')?.getBoundingClientRect();
+        const modal=[...document.querySelectorAll('[role="dialog"]')].at(-1)?.getBoundingClientRect();
+        const head=document.querySelector('.asset-workspace__header');
+        const children=head?[...head.children].filter(x=>x.getClientRects().length):[];
+        const collision=children.some((a,i)=>children.slice(i+1).some(b=>{
+          const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
+          return Math.min(x.right,y.right)-Math.max(x.left,y.left)>1 && Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>1;
+        }));
+        return {collision,extra:document.documentElement.scrollWidth-innerWidth,card:Math.floor(card?.width??0),plot:Math.floor(plot?.height??0),modal:modal&&[modal.x,modal.y,modal.right,modal.bottom]};
+      });
+      console.log(width,stage,JSON.stringify(metrics));
+      if(metrics.collision)errors.push([width,stage,'chart header overlap']);
+      if(metrics.extra>2)errors.push([width,stage,'page overflow',metrics.extra]);
+      if(metrics.modal&& (metrics.modal[0]<-1||metrics.modal[2]>width+1||metrics.modal[3]>height+1))errors.push([width,stage,'dialog overflow',metrics.modal]);
+      if(stage==='chart'&&width>=1024&&count<3&&metrics.card>500)errors.push([width,stage,'card width',metrics.card]);
+    };
+    const screen=async stage=>{await capture(stage);await bounds(stage);};
+    const exitDialog=async()=>{await page.keyboard.press('Escape');await find('[role=dialog]').last().waitFor({state:'hidden'});};
+    page.on('pageerror',e=>errors.push([width,'exception',e.message]));
+    page.on('response',r=>{if(r.status()>=400)errors.push([width,r.status(),new URL(r.url()).pathname]);});
+    try{
+      await page.goto(url+'#asset-board',{waitUntil:'networkidle'});
+      await find('.market-chart__svg').first().waitFor();
+      await screen('chart');
+      if(width===1440||width===390){
+        if(touch)await find('.market-chart__options').first().click();
+        const scale=page.locator('.market-chart__range:visible').first();
+        await scale.getByText('10年',{exact:true}).click();
+        if(touch)await exitDialog();
+        await page.waitForFunction(()=>document.querySelector('.market-chart__axis') && [...document.querySelectorAll('.market-chart__axis')].some(el=>/201[56]-/.test(el.textContent)));
+        await screen('decade');
+        const plot=find('.market-chart__svg').first();
+        const frame=await plot.boundingBox();
+        const a=Math.round(frame.x+frame.width*.18),b=Math.round(frame.x+frame.width*.61),y=Math.round(frame.y+frame.height*.46);
+        if(touch) {
+          await find('.market-chart__study').first().tap();
+          const f=await plot.boundingBox();
+          await page.touchscreen.tap(a,Math.round(f.y+f.height/2));
+          await page.touchscreen.tap(b,Math.round(f.y+f.height/2));
+        }else{
+          await page.keyboard.down('Shift');await page.mouse.move(a,y);await page.mouse.down();await page.mouse.move(b,y,{steps:8});await page.mouse.up();await page.keyboard.up('Shift');
+        }
+        await find('.span-summary').waitFor();
+        await screen('interval');await exitDialog();
+        if(!touch){
+          await plot.focus();await page.keyboard.press('Shift+ArrowLeft');await page.keyboard.press('Enter');
+          await find('.span-summary').waitFor();await exitDialog();
+        }
+      }
+      await page.getByRole('link',{name:'ETF 发现'}).click();
+      await find('.etf-card').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      await screen('discover');
+      if(width===1440||width===390||width===320) {
+        await btn('一句话筛选').click();
+        await page.getByText(examples[1],{exact:true}).click();
+        await btn('生成条件').click();
+        await find('.draft-match').waitFor();
+        await screen('draft');
+        await btn('应用到筛选器').click();
+        await page.getByText('自定义筛选',{exact:true}).waitFor();
+        await btn('全部方向').click();
+        if(touch)await find('.etf-mobile-filter').click();
+        await page.locator('.etf-filters:visible').getByText('组合条件与自定义公式',{exact:true}).click();
+        await btn('回撤与波动之比').click();await btn('用作条件').click();
+        await btn('多日确认').last().click();
+        await btn('试算条件').click();
+        await page.waitForFunction(()=>document.querySelector('.logic-preview b'));
+        await screen('advanced');
+        await btn('应用').click();
+        await btn('全部方向').click();
+        await page.waitForFunction(()=>document.querySelectorAll('.etf-card').length===12);
+        await btn('保存条件').click();
+        await find('.etf-save input').fill('本地隔离验收');
+        await btn('保存').click();
+        await btn('变化与订阅').click();
+        await btn('开始记录').waitFor();
+        await screen('subscription');
+        await btn('开始记录').click();
+        await find('.etf-sub').waitFor({state:'hidden'});
+        assert.equal(store.list('screenSubscriptions')[0].mode,'record');
+        assert.equal(store.list('deliveries').length,0);
+      }
+      if(width===1440||width===390){
+        const cards=find('.etf-card');
+        await cards.nth(0).locator('.etf-compare').click();
+        await cards.nth(1).locator('.etf-compare').click();
+        await find('.etf-tray .button').click();
+        await find('[role=dialog]').waitFor();await screen('compare');await exitDialog();
+        await cards.filter({hasText:'沪深300指数'}).first().locator('.etf-card__main').click();
+        await find('.modal--fund .market-chart__svg').waitFor();await screen('fund');
+        await exitDialog();
+        await find('.etf-card .etf-watch[data-active=false]').first().click();
+        await page.waitForFunction(n=>document.querySelectorAll('.etf-watch[data-active=true]').length>n,0);
+        assert.equal(store.list('positions').length,count+1);
+      }
+      assert.equal(store.list('deliveries').length,0);
+    }catch(e){
+      await capture('error');errors.push([width,e.message.slice(0,270),e.stack.split('\n').filter(s=>s.includes('check-discovery')).at(-1),await page.locator('body').innerText().then(s=>s.slice(0,140))]);
+    }finally{
+      await context.close();
+      await new Promise(r=>server.close(r));
+      await service.waitForRequests();
+      store.close();
+    }
+  }
+}finally{await browser.close();market.close();await rm(dir,{recursive:true,force:true});}
+assert.deepEqual(errors,[]);
+console.log('ETF discovery UI ok');

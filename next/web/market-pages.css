@@ -518,3 +518,64 @@ html:has(.workspace--market):has(.modal--chart-targets, .modal--market-options, 
 .market-chart__hint {margin-inline:auto;display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);}
 .market-chart__hint button {color:var(--accent);font-weight:600;padding:6px;}
 .market-chart__readout-actions .market-chart__study {white-space:nowrap; font-size:12px; min-height:29px;padding:4px 8px;}
+
+/* A long fund name and the three touch targets need a dedicated row. */
+@media (max-width:700px) {
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__header {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;margin-block-end:6px;
+  }
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__identity {
+    grid-area:1/1;display:block;align-self:center;max-inline-size:none;width:100%;min-width:0;overflow:hidden;
+  }
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__identity h2 {
+    font-size:clamp(15px,4vw,18px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-inline-size:100%;
+  }
+  .asset-market-switch {width:100%;}
+  .asset-market-switch>span {text-overflow:ellipsis;white-space:nowrap;display:block;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__actions {
+    grid-area:1/2;display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:4px;width:auto;
+  }
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__actions>.button {
+    min-width:38px;min-inline-size:38px;width:40px;min-block-size:40px;min-height:40px;padding:5px;gap:0;
+  }
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__actions>.button>span {display:none;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__actions>.asset-market-overview {width:auto;min-width:0;font-size:0;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote {
+    grid-area:2/1/3/-1;display:flex;gap:5px 10px;flex-wrap:wrap;align-items:baseline;width:auto;max-width:none;margin:0;padding:0;
+  }
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote>strong {font-size:clamp(21px,6.3vw,27px);letter-spacing:-.7px;white-space:nowrap;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote>span {display:inline-flex;align-items:baseline;gap:3px;flex-wrap:nowrap;font-size:13px;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote-time {font-size:10px;white-space:nowrap;gap:5px;margin-inline-start:auto;}
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote-time time {display:none;}
+  .workspace--market .asset-market-chart .chart-periods .chart-periods__label {display:none;}
+  .workspace--market .asset-market-chart .chart-periods .chart-periods__short {display:inline;}
+  .workspace--market .asset-workspace .market-chart__toolbar[data-mobile-options] .market-chart__options {font-size:11px;padding-inline:6px;gap:2px;}
+  .workspace--market .asset-workspace .market-chart__study {font-size:11px;padding:3px 4px;}
+  .market-chart__study svg {flex:none;}
+}
+@media (max-width:375px) {
+  .workspace--market .asset-workspace .asset-market-chart .asset-workspace__quote>span small {display:none;}
+  .workspace--market .asset-workspace .market-chart__study {font-size:0;gap:0;min-width:34px;min-height:36px;}
+}
+
+/* Keep the closing, opening, high and low prices readable together on a phone.
+   The date occupies only the portion left free by history and study actions. */
+@media (max-width:767px) {
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__readout[data-chart-actions]:has([data-mode=candle]) {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:3px;row-gap:0;align-items:center;
+  }
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__readout[data-chart-actions] .market-chart__values[data-mode=candle] {display:contents;}
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__readout[data-chart-actions] .market-chart__values[data-mode=candle] time {
+    width:auto;grid-column:1/-1;grid-row:1;min-width:0;justify-self:start;order:0;margin:0;
+  }
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__readout:has([data-mode=candle]) .market-chart__readout-actions {
+    grid-area:1/1/2/-1;justify-self:end;z-index:1;
+  }
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__values[data-mode=candle]>span {
+    order:0;font-size:clamp(10px,2.82vw,12px);white-space:normal;line-height:1.45;overflow-wrap:anywhere;
+  }
+  :is(.workspace--market .asset-workspace,.modal--fund) .market-chart__values[data-mode=candle]>.market-chart__trigger-label {grid-column:1/-1;}
+  .modal--fund .market-chart__navigation span {display:none;}
+  .modal--fund .market-chart__readout-actions .market-chart__pin {font-size:0;}
+  .market-chart__readout:has(.market-chart__pin) .market-chart__study {font-size:0!important;gap:0;}
+}

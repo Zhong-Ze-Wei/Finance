@@ -447,7 +447,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
       <div className="market-chart__readout" data-chart-actions={Boolean(canSelect || onAlertFromClose || loadOlder || historical) || undefined}>
         <div className="market-chart__values" data-mode={mode} aria-live={hoverTime?'off':'polite'}><time dateTime={intraday ? active.time : barDate(active)}><span className="market-chart__date-label">{period!=='day'?periodName+'线':mode==='candle' ? 'K 线' : '收盘'}</span>{barDate(active,intraday)}</time>{mode==='candle'&&<><span>开 <b>{formatPrice(active.open)}</b></span><span>高 <b>{formatPrice(active.high)}</b></span><span>低 <b>{formatPrice(active.low)}</b></span></>}<span className="market-chart__value-close">收 <b>{formatPrice(active.close)}</b></span>{triggerTimes?.has(active.time) && <span className="market-chart__trigger-label">规则触发</span>}</div>
         {(canSelect || onAlertFromClose || loadOlder || historical) && <div className="market-chart__readout-actions">
-          {canSelect && <button className="button button--ghost market-chart__study" type="button" aria-pressed={selecting}
+          {canSelect && <button className="button button--ghost market-chart__study" type="button" aria-label={selecting?'取消框选':'区间复盘'} aria-pressed={selecting}
             title="拖动选区或按住 Shift 框选。方向键调整，回车复盘。" onClick={()=>{
               mark(undefined);chooseSpan(!selecting);chartElement.current?.focus({preventScroll:true});
             }}><ScanLine size={16}/>{selecting?'取消框选':'区间复盘'}</button>}
@@ -508,7 +508,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
       </div>
       {coverage && <p className="market-chart__coverage">{coverage}</p>}
     </>}
-    {span && study && createPortal(<Suspense fallback={<Modal title="读取区间…" onClose={()=>studySpan(undefined)}><span role="status">正在整理行情和事件…</span></Modal>}>
+    {span && study && !!daily.length && createPortal(<Suspense fallback={<Modal title="读取区间…" onClose={()=>studySpan(undefined)}><span role="status">正在整理行情和事件…</span></Modal>}>
       <IntervalDesk key={study.path} target={study} initial={span} earliest={barDate(daily[0])} latest={barDate(daily.at(-1)!)} close={()=>studySpan(undefined)}/>
     </Suspense>,document.body)}
     {optionsOpen && createPortal(
