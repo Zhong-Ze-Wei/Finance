@@ -118,6 +118,15 @@ export class MarketBook {
       :this.db.prepare('SELECT info FROM snapshots ORDER BY day DESC, revision DESC LIMIT 1').get();
     return r?JSON.parse(String(r.info)):undefined;
   }
+  // A partial snapshot must never become its own baseline on the next
+  // attempt. Count each exchange as well, so growth on one cannot conceal
+  // a broken directory on the other. Do not consult a later market day.
+  directoryShrank(day:string,sse:number,szse:number) {
+    const row=this.db.prepare("SELECT info FROM snapshots WHERE day<=? AND json_extract(info,'$.complete')=1 ORDER BY day DESC,revision DESC LIMIT 1").get(day);
+    if(!row)return false;
+    const certified=JSON.parse(String(row.info)) as MarketInfo;
+    return sse+szse<.95*certified.universe || sse<.95*certified.venues.SSE.total || szse<.95*certified.venues.SZSE.total;
+  }
   recent(limit=30) {
     return this.db.prepare('SELECT info FROM snapshots ORDER BY day DESC,revision DESC LIMIT ?').all(limit)
       .map(r=>JSON.parse(String(r.info)) as MarketInfo);
@@ -218,8 +227,7 @@ export function buildSnapshot(book:MarketBook,d:Directory,now?:Date) {
   for(const [venue,x] of Object.entries(venues)) if(!x.total || x.priced/x.total<.995) problems.push(venue+' 价格覆盖不足 99.5%');
   if(adjusted/universe<.995) problems.push('可比价格覆盖不足 99.5%');
   if(mapped/universe<.98) problems.push('跟踪指数名称覆盖不足 98%');
-  const latest=book.info();
-  if(latest && latest.day<day && universe<.95*latest.universe) problems.push('目录数量异常减少');
+  if(book.directoryShrank(day,venues.SSE.total,venues.SZSE.total)) problems.push('目录数量异常减少');
   return book.publish({day,universe,coverage,venues,adjusted,mapped,relative,actions,baseDays:calendar.slice(-21),complete:!problems.length,
     problems,calendarFrom:mainlandCalendarRange.from,calendarTo:mainlandCalendarRange.to},rows,now ?? new Date());
 }

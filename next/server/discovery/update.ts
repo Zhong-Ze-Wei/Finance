@@ -192,11 +192,14 @@ export async function refreshBook(book:MarketBook,o:MarketLoadOptions={}) {
     if(!review && existing?.complete && existing.day===day && book.get<string>('verified')===day) {
       finish('ready','当前已是最新可核对收盘');return;
     }
-    let d:Directory|undefined=review?undefined:book.directory(day);
+    const recheckList=existing?.day===day && existing.problems.includes('目录数量异常减少');
+    let d:Directory|undefined=review||recheckList?undefined:book.directory(day);
     if(!d) {
       status('核对沪深 ETF 目录');
       try {
         d={...await loadUniverse(day,o),received:new Date().toISOString()};
+        const sseCount=d.funds.filter(f=>f.venue==='SSE').length;
+        if(book.directoryShrank(day,sseCount,d.funds.length-sseCount))throw new Error('目录数量异常减少，等待重新核对');
         book.saveDirectory(d);
       }catch(error){
         o.signal?.throwIfAborted();

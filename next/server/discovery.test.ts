@@ -82,6 +82,27 @@ test('晚到的目录只能沿用相邻交易日名单，份额与已发布的�
     assert.deepEqual(b.directory(day(7)),one);
   }finally{b.close();}
 });
+test('重试和次日仍以最近完整目录核对各市场，另一市场扩容不能遮住缺报',()=>{
+  const b=new MarketBook();
+  try{
+    const entry=(i:number,sse:number,szse:number,complete:boolean)=>{
+      const counts=(n:number)=>({total:n,priced:n,listed:n});
+      const total=sse+szse;
+      b.publish({day:day(i),universe:total,coverage:1,venues:{SSE:counts(sse),SZSE:counts(szse)},
+        mapped:total,actions:total,adjusted:total,baseDays:[day(i-1),day(i)],calendarFrom:day(1),calendarTo:day(11),
+        problems:complete?[]:['目录数量异常减少'],complete},[],at(i));
+    };
+    entry(7,700,500,true);
+    assert.equal(b.directoryShrank(day(8),665,475),false);
+    assert.equal(b.directoryShrank(day(8),740,460),true);
+    entry(8,740,460,false);
+    assert.equal(b.directoryShrank(day(8),740,460),true);
+    assert.equal(b.directoryShrank(day(9),740,460),true);
+    entry(9,800,540,true);
+    assert.equal(b.directoryShrank(day(10),700,500),true);
+    assert.equal(b.directoryShrank(day(8),700,500),false);
+  }finally{b.close();}
+});
 test('备用日线按前收参考校正份额折算，保留原价，不凭空产生分红',()=>{
   const result=parseSecondary(JSON.stringify([{code:'cn_512480',status:0,hq:[
     ['2026-07-03','1','1.01','.01','1%','1','1.02','123','12'],
