@@ -88,7 +88,7 @@ export async function mainlandPage(book:MarketBook,instrument:Instrument,before:
       book.saveArchive(id,bars,exhausted);
       return {bars,exhausted};
     }catch{
-      const retry=(await fetchBars(instrument,{fetchImpl,now:()=>now,backtestHistory:true})).filter(b=>b.time<before);
+      const retry=(await fetchBars(instrument,{fetchImpl,now:()=>now,backtestHistory:true})).filter(b=>b.time<before && b.time>=established && b.time.slice(0,10)<=cutoff);
       if(!retry.length) throw Object.assign(new Error('暂时没有更早的历史页，已保留当前视窗。'),{status:503,code:'HISTORY_BUSY'});
       book.saveArchive(id,retry,false);
       return {bars:retry,exhausted:false};

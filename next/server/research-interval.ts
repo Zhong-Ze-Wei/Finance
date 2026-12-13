@@ -60,7 +60,7 @@ function resolveTarget(store:Store,market:MarketBook|undefined,identity:Identity
   return {instrument:actual??instrument,position};
 }
 export function intervalStudy(store:Store,market:MarketBook|undefined,identity:Identity,input:unknown,at:Date):SpanReport {
-  const {from,to,basis='raw',known='all'}=object(input,['from','to','basis','known']);
+  const {from,to,basis:requested='raw',known='all'}=object(input,['from','to','basis','known']);
   const cfg=getSettings(store);
   if(cfg.demoMode)throw new AppError('请在正式工作区研究历史数据。',409);
   const {instrument:i,position}=resolveTarget(store,market,identity);
@@ -69,7 +69,7 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   const day=(t:string)=>formatter.format(new Date(t));
   if(typeof from!=='string'||typeof to!=='string'||!validDay(from)||!validDay(to)||from>to ||
     from<'1980-01-01' || to>formatter.format(at) || !['all','then'].includes(String(known))||typeof known!=='string'||
-    (basis!=='raw'&&basis!=='adjusted')) throw new AppError('请在已有交易日期内选择有效的起止日期');
+    (requested!=='raw'&&requested!=='adjusted'&&requested!=='auto')) throw new AppError('请在已有交易日期内选择有效的起止日期');
   const inside=(d:string)=>d>=from&&d<=to;
   const moments:Moment[]=[],notes:string[]=[];
   const isFund=i.market==='cn'&&i.type==='etf';
@@ -79,8 +79,15 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
   const archivePrices=i.market==='cn'?market?.archive(i.priceId)?.bars??[]:[];
   const raw=[...new Map([...archivePrices,...pages.slice().reverse().flatMap(p=>p.bars),...(packet?.history?.value.rows.map(toBar)??[]),
     ...('position' in identity?saved:[])].filter(b=>session(b)<=to && session(b)>=(packet?.profile?.value.established??'') && +b.close>0).map(b=>[session(b),b])).values()].sort((a,b)=>a.time.localeCompare(b.time));
-  const selected=basis==='adjusted'?(packet?.adjusted?.value.rows.map(toBar)??[]):raw;
-  const bars=selected.filter(b=>inside(session(b)));
+  const observed=raw.filter(b=>inside(session(b)));
+  const adjusted=(isFund?packet?.adjusted?.value.rows??[]:[])
+    .filter(r=>inside(r.day)&&r.day>=(packet?.profile?.value.established??'')).map(toBar);
+  // An adjusted segment is usable only if it covers the same observations.
+  // A short or inconsistent series must never silently shorten the requested range.
+  const comparableAvailable=adjusted.length>0 && adjusted.length===observed.length &&
+    adjusted.every((b,k)=>session(b)===session(observed[k]) && +b.close>0 &&
+      (!k||Math.abs(+b.close/+adjusted[k-1].close-1)<=.22));
+  let basis:SpanReport['basis']='raw';
   let suppress=false;
   const excluded=new Set<string>();
   if(isFund) {
@@ -92,18 +99,26 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
     for(const action of coverage.actions.filter(v=>inside(v.day))) {
       moments.push({date:action.day,kind:'action',title:action.kind==='split'?'份额折算 1 ∶ '+action.ratio:'每份分红 '+action.cashPerUnit+' 元',
         ...(action.kind==='dividend'&&{note:'发放日 '+action.payDay}),source:'基金分红与折算',url:action.kind==='split'?action.sourceUrl??coverage.sourceUrl??undefined:coverage.sourceUrl??undefined});
-      if(basis==='raw' && action.day>(bars[0]?session(bars[0]):from)){
+      if(observed.length && action.day>session(observed[0]) && action.day<=session(observed.at(-1)!)){
         suppress=true;excluded.add(action.day);
       }
     }
-    if(basis==='raw' && bars.some((b,k)=>k>0 && Math.abs(+b.close/+bars[k-1].close-1)>.245))suppress=true;
-    if(suppress)notes.push('区间经过除权、折算或价格断点，原价不直接计算涨跌与回撤。可在发现页查看可比价格。');
+    if(observed.some((b,k)=>k>0 && Math.abs(+b.close/+observed[k-1].close-1)>.22))suppress=true;
+    if(comparableAvailable && (requested==='adjusted'||(requested==='auto'&&suppress))) {
+      basis='adjusted';
+      excluded.clear();
+      if(suppress&&requested==='auto')notes.push('跨越分红、折算或跳变，已切至可比价格。');
+      if(packet?.adjusted?.value.source==='sohu')notes.push('按历史除权参考价衔接。');
+      suppress=false;
+    }else if(suppress)notes.push('跨越除权、折算或价格断点，原价不直接计算涨跌与回撤。');
   }
+  if(requested==='adjusted'&&!comparableAvailable)notes.push('可比行情未覆盖相同日期，已显示原价。');
+  const bars=basis==='adjusted'?adjusted:observed;
   for(let k=1;k<bars.length;k++){
     const a=session(bars[k-1]),b=session(bars[k]);
     if((i.market==='cn' && strategyCalendarCovers('mainland',a,b) && strategyGap('mainland',a,b)) ||
        (i.market==='crypto' && Date.parse(b)-Date.parse(a)>dayMs) ||
-       (isFund && basis==='raw' && Math.abs(+bars[k].close/+bars[k-1].close-1)>.245))excluded.add(b);
+       (isFund && basis==='raw' && Math.abs(+bars[k].close/+bars[k-1].close-1)>.22))excluded.add(b);
   }
   if(excluded.size)notes.push('跨缺口或除权日不列为单日异动。');
   const prices=studyPrices(bars,suppress,moments,excluded);
@@ -152,7 +167,7 @@ export function intervalStudy(store:Store,market:MarketBook|undefined,identity:I
       if(screen)moments.push({date:c.day,kind:'screen',title:screen.name+' · '+changeLabels[item.kind],source:'我的筛选',late:day(c.at)>to});
     }
   }
-  return {name:i.name,symbol:i.symbol,currency:i.currency,timezone,from,to,basis,prices,ai:cfg.ai.enabled,
+  return {name:i.name,symbol:i.symbol,currency:i.currency,timezone,from,to,basis,comparableAvailable,prices,ai:cfg.ai.enabled,
     news:{count:archive.length,shown:shown.length,enabled:cfg.news.enabled,oldest,latest},
     moments:moments.sort((a,b)=>b.date.localeCompare(a.date)),notes};
 }

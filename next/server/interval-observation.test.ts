@@ -56,6 +56,28 @@ test('区间事件按市场日期、关联资产与归档时间筛选，折算�
     assert.equal(answer.answer,'本地回执');
   }finally{store.close();book.close();}
 });
+test('区间跨折算自动选用同日期可比价，数据缺口和可比价跳变均回落到原价且不造收益',()=>{
+  const {store,book}=setup();
+  try{
+    const id={position:'own'};
+    const auto={...span,basis:'auto'};
+    const converted=intervalStudy(store,book,id,auto,when);
+    assert.equal(converted.comparableAvailable,true);
+    assert.equal(converted.basis,'adjusted');
+    assert.equal(converted.prices?.change,2);
+    assert.equal(intervalStudy(store,book,id,{...auto,from:'2026-07-03'},when).basis,'raw');
+    assert.equal(intervalStudy(store,book,id,{...auto,basis:'raw'},when).prices?.change,null);
+    const initial=book.packet(instrument.priceId);
+    for(const rows of [initial.adjusted!.value.rows.slice(2),bars]){
+      book.save({...initial,adjusted:{...initial.adjusted!,value:{...initial.adjusted!.value,rows}}});
+      const partial=intervalStudy(store,book,id,{...auto,basis:'adjusted'},when);
+      assert.equal(partial.comparableAvailable,false);
+      assert.equal(partial.basis,'raw');
+      assert.equal(partial.prices?.change,null);
+      assert.equal(partial.prices?.count,3);
+    }
+  }finally{store.close();book.close();}
+});
 test('时间聚合遵循 OHLC，拉取更早收盘只读取早于游标的交易日',async()=>{
   const {store,book}=setup();
   try{

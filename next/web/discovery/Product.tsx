@@ -90,7 +90,7 @@ export function ProductDetail({initial,controls,snapshot,run,close}:{initial:Row
       <Compare row={row} controls={controls}/><Watch row={row} controls={controls}/></div>
     {fail?<p className="notice" role="alert">{fail}</p>:!chart?<Loading text="读取历史行情…"/>:<>
       <PriceChart key={row.code+basis} bars={series} compact showAllInitially initialMode="line" label=""
-        study={{path:'/market/instruments/'+row.code,basis}}
+        study={{path:'/market/instruments/'+row.code,basis,fund:true}}
         loadOlder={basis==='raw'&&chart.source!=='eastmoney'?(before,signal)=>api('/market/instruments/'+row.code+'/bars/older?before='+encodeURIComponent(before),{signal}):undefined}/>
       <small className="etf-note">{basis==='raw'?'原价基础数据':'研究图使用最新历史'} · {series[0]?.sessionDate} 至 {series.at(-1)?.sessionDate} · {basis==='raw'?'未复权成交价':chart.source==='sohu'?'除权参考衔接':'前复权'} · {series.length.toLocaleString()} 个收盘</small>
       {basis==='adjusted'&&chart.source!=='eastmoney'&&<button className="etf-link" onClick={()=>choose('raw')}>切到原价，尝试加载更早日线 <ChevronRight size={14}/></button>}

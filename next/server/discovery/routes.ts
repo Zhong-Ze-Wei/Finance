@@ -75,8 +75,9 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
       (from && to && from>to) || !['raw','adjusted'].includes(String(basis)) || typeof basis!=='string')throw new AppError('请检查区间与价格口径');
     const history=basis==='adjusted'?packet.adjusted:packet.history;
     if(!history?.value.rows.length)throw new AppError('暂时缺少该价格口径的历史数据。',409);
-    const series=history.value.rows.filter(r=>(!from || r.day>=from) && (!to || r.day<=to)).map(toBar);
-    const bars=packet.history?.value.rows.map(toBar)??[];
+    const first=packet.profile?.value.established??'';
+    const series=history.value.rows.filter(r=>r.day>=first && (!from || r.day>=from) && (!to || r.day<=to)).map(toBar);
+    const bars=packet.history?.value.rows.filter(r=>r.day>=first).map(toBar)??[];
     const actions=fundActionCoverage(row.code,packet.actions?.value??null,bars,bars.at(-1)?.sessionDate??'');
     await send(req,res,{candles:packChartCandles(series),basis,source:history.value.source??'eastmoney',receivedAt:history.received,actions});
   });

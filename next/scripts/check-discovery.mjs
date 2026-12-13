@@ -115,7 +115,14 @@ try {
           await page.keyboard.down('Shift');await page.mouse.move(a,y);await page.mouse.down();await page.mouse.move(b,y,{steps:8});await page.mouse.up();await page.keyboard.up('Shift');
         }
         await find('.span-summary').waitFor();
-        await screen('interval');await exitDialog();
+        const selector=find('.span-period [aria-label="复盘价格口径"]');
+        await selector.waitFor();
+        await screen('interval');
+        await selector.getByText('原价',{exact:true}).click();
+        await selector.locator('button[aria-pressed=true]').filter({hasText:'原价'}).waitFor();
+        await selector.getByText('可比价格',{exact:true}).click();
+        await selector.locator('button[aria-pressed=true]').filter({hasText:'可比价格'}).waitFor();
+        await exitDialog();
         if(!touch){
           await plot.focus();await page.keyboard.press('Shift+ArrowLeft');await page.keyboard.press('Enter');
           await find('.span-summary').waitFor();await exitDialog();

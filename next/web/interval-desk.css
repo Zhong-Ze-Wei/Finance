@@ -50,3 +50,11 @@
   .span-summary>div {padding:7px 10px;}
   .span-qa {gap:10px;}
 }
+
+.span-local {font-size:14px;line-height:1.6;}
+.span-local>div {padding-bottom:12px;border-bottom:1px solid var(--border);}
+.span-local p {font-variant-numeric:tabular-nums;margin:5px 0 0;}
+.span-local time {color:var(--muted);}
+.span-local>small {margin-top:auto;color:var(--muted);}
+.span-period .span-switch {border-radius:11px;border:1px solid var(--border);padding:2px;gap:2px;}
+.span-period .span-switch button[aria-pressed=true] {font-weight:600;}

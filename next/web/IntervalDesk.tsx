@@ -48,6 +48,26 @@ function Journal({report:r}:{report:SpanReport}) {
     </div>
   </section>;
 }
+function LocalReview({report:r}:{report:SpanReport}) {
+  const p=r.prices;
+  const actions=r.moments.filter(m=>m.kind==='action');
+  const drawdown=p?.fromPeak && p.toTrough ? r.moments.filter(m=>m.kind==='news'&&m.date>=p.fromPeak!&&m.date<=p.toTrough!) : [];
+  const swings=r.moments.filter(m=>m.kind==='move');
+  return <section className="span-qa span-local">
+    <h3><CalendarRange size={19}/>复盘要点</h3>
+    {p?.fromPeak && p.toTrough && <div><b>回撤最深的一段</b>
+      <p>{p.fromPeak} 到 {p.toTrough}，收盘回撤 {signed(p.drawdown)}%。
+        {drawdown.length>0 && '事件列表中有 '+drawdown.length+' 条报道落在该时段。'}</p>
+    </div>}
+    {swings.length>0&&<div><b>收盘变动较大的日子</b>
+      {swings.map(m=><p key={m.date}><time>{m.date}</time>　{m.title}
+        {r.moments.some(e=>e.kind==='news'&&e.date===m.date)&&' · 同日有报道'}</p>)}
+    </div>}
+    {!!actions.length && <div><b>基金事件</b><p>{actions.length} 条记录，最近一条是 {actions[0].date} 的{actions[0].title}。</p></div>}
+    {!swings.length&& !actions.length && <p>可拉长区间，比较更多收盘与事件。</p>}
+    <small>以上根据本地档案统计。在设置中开启 AI 后可直接向这段行情提问。</small>
+  </section>;
+}
 type Props={target:IntervalTarget;initial:Span;earliest:string;latest:string;close:()=>void};
 export default function IntervalDesk({target,initial,earliest,latest,close}:Props) {
   const [dates,setDates]=useState(initial);
@@ -61,7 +81,7 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
   const [aiError,setAiError]=useState('');
   const req=useRef<AbortController|null>(null);
   const field=useRef<HTMLTextAreaElement>(null);
-  const basis=target.basis??'raw';
+  const [basis,chooseBasis]=useState<'auto'|'raw'|'adjusted'>(target.basis??'auto');
   const known=then?'then':'all';
   const path=target.path+'/interval';
   useEffect(()=>{
@@ -79,7 +99,7 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
     if(!report?.ai||busy||!q.trim()||!signal||signal.aborted||dirty)return;
     setBusy(true);setAiError('');track('ask');
     try{
-      const r=await api<{answer:string}>(path+'/ask',{...json({question:q.trim().replace(/\s+/g,' '),span:{...span,basis,known}}),signal});
+      const r=await api<{answer:string}>(path+'/ask',{...json({question:q.trim().replace(/\s+/g,' '),span:{...span,basis:report.basis,known}}),signal});
       if(!signal.aborted){say({q,answer:r.answer});ask('');}
     }catch(e){if(!signal.aborted)setAiError((e as Error).message);}
     finally{if(!signal.aborted)setBusy(false);}
@@ -91,13 +111,17 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
       <span>至</span>
       <input type="date" required min={dates.from||earliest} max={latest} value={dates.to} aria-label="区间结束" onChange={e=>setDates({...dates,to:e.target.value})}/>
       {(dirty||err)&&<button className="button button--primary">{err?'重试':'更新区间'}</button>}
+      {report?.comparableAvailable && <div className="span-switch" role="group" aria-label="复盘价格口径">
+        {(['raw','adjusted'] as const).map(k=><button type="button" key={k} disabled={dirty}
+          aria-pressed={report.basis===k} onClick={()=>chooseBasis(k)}>{k==='raw'?'原价':'可比价格'}</button>)}
+      </div>}
       <label className="checkbox"><input type="checkbox" checked={then} onChange={e=>filter(e.target.checked)}/><Clock3 size={15}/>只看截至当日已收录的新闻</label>
     </form>
     {err?<p role="alert" className="notice">{err}</p>:!report?<p role="status">正在整理行情和事件…</p>:<>
       {report.prices && <Summary prices={report.prices}/>}
-      <p className="span-context">{report.symbol} · {basis==='raw'?'原价':'可比价格'} · {report.currency} · {report.timezone}　{report.notes.join(' ')}</p>
+      <p className="span-context">{report.symbol} · {report.basis==='raw'?'原价':'可比价格'} · {report.currency} · {report.timezone}　{report.notes.join(' ')}</p>
       <div className="span-body">
-        <section className="span-qa">
+        {report.ai ? <section className="span-qa">
           <h3><MessagesSquare size={20}/>问这段行情</h3>
           {answer?<div className="span-answer"><b>{answer.q}</b><p>{answer.answer}</p></div>:
             <div className="span-prompts">
@@ -106,12 +130,12 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
             </div>}
           {aiError && <p role="alert" className="notice">{aiError}</p>}
           <form onSubmit={e=>{e.preventDefault();void submit();}}>
-            <textarea maxLength={600} rows={3} ref={field} value={q} disabled={busy||!report.ai} aria-label="向 AI 提问" placeholder={report.ai?'结合区间行情与档案提问…':'在设置中启用 AI 后可以提问'} onChange={e=>ask(e.target.value)}
+            <textarea maxLength={600} rows={3} ref={field} value={q} disabled={busy} aria-label="向 AI 提问" placeholder="结合区间行情与档案提问…" onChange={e=>ask(e.target.value)}
               onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void submit();}}}/>
             <footer><small>{dirty?'请先更新区间':busy?'正在阅读区间资料…':'只引用本段行情和档案，不联网检索'}</small>
               <button disabled={!report.ai||!q.trim()||busy||dirty} className="button button--primary" aria-label="发送问题">{busy?<LoaderCircle className="spin" size={17}/>:<ArrowUp size={18}/>}</button></footer>
           </form>
-        </section>
+        </section> : <LocalReview report={report}/>}
         <Journal report={report}/>
       </div>
     </>}

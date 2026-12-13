@@ -180,7 +180,13 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     const historical = limitChartBars(available, viewport.days, viewport.endTime);
     return historical.length ? historical : limitChartBars(available, range);
   }, [available, range, viewport]);
-  const change = useMemo(()=>chartCloseChange(valid),[valid]);
+  const rawFund=study?.fund && study.basis!=='adjusted';
+  const discontinuity=useMemo(()=>{
+    if(!rawFund||valid.length<2)return false;
+    const start=valid[0].time,end=valid.at(-1)!.time;
+    return daily.some((b,k)=>k>0 && b.time>start && b.time<=end && Math.abs(+b.close/+daily[k-1].close-1)>.22);
+  },[valid,daily,rawFund]);
+  const change = useMemo(()=>discontinuity?null:chartCloseChange(valid),[valid,discontinuity]);
   const activeIndex=selectedBarIndex(valid,hoverTime??activeTime),active=valid[activeIndex]||valid.at(-1);
   const pinnedBar = pinned ? available[selectedBarIndex(available, activeTime)] : undefined;
   const pinnedClose = pinnedBar?.time === activeTime ? pinnedBar : undefined;
@@ -497,7 +503,8 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
       </svg>
       {showPeriods && workspacePage!=='research' && !partial && <TimeNavigator bars={available} shown={valid} onChange={adjustViewport}/>}
       <div className="market-chart__caption">
-        {!closeOnly && showRangeChange && change !== null && <span>区间收盘涨跌 <b className={colorClass(change)}>{signed(change)}%</b></span>}
+        {!closeOnly && showRangeChange && change !== null && <span>{rawFund?'原价涨跌':'区间收盘涨跌'} <b className={colorClass(change)}>{signed(change)}%</b></span>}
+        {discontinuity && showRangeChange && <span>原价有跳变，可在区间复盘核对折算</span>}
         {triggerTimes?.size ? <span className="market-chart__trigger-legend"><i aria-hidden="true"/>历史触发</span> : null}
         {label && <span className="market-chart__footnote">{label}</span>}
         {onAlertFromClose && (pinnedClose ? !pinnedVisible : showLatestAlert) && <button type="button" className="button button--ghost market-chart__alert" aria-haspopup="dialog" onClick={event => {
