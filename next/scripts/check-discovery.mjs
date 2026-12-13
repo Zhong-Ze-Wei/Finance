@@ -159,7 +159,18 @@ try {
         await find('.span-summary').waitFor();
         const selector=find('.span-period [aria-label="复盘价格口径"]');
         await selector.waitFor();
+        await find('.span-journal__price').first().waitFor();
         await screen('interval');
+        if(touch){
+          await find('.span-tabs button').last().tap();
+          await find('.span-local').waitFor();
+          assert.ok(!await find('.span-journal').isVisible());
+          await find('.span-tabs button').first().tap();
+          await find('.span-journal').waitFor();
+        }else{
+          await find('.span-journal__price').first().hover();
+          await find('.span-summary__trend line').waitFor({state:'attached'});
+        }
         await selector.getByText('原价',{exact:true}).click();
         await selector.locator('button[aria-pressed=true]').filter({hasText:'原价'}).waitFor();
         await selector.getByText('可比价格',{exact:true}).click();

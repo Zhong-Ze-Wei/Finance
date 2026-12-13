@@ -45,6 +45,10 @@ test('区间事件按市场日期、关联资产与归档时间筛选，折算�
     const adjusted=intervalStudy(store,book,id,{...span,basis:'adjusted',known:'then'},when);
     assert.equal(adjusted.prices?.change,2);
     assert.equal(adjusted.news.count,1);
+    assert.equal(study.moments.find(m=>m.kind==='news')?.close,2);
+    assert.equal(adjusted.moments.find(m=>m.kind==='news')?.close,1);
+    assert.equal(adjusted.moments.find(m=>m.kind==='action')?.barIndex,1);
+    assert.deepEqual(adjusted.prices?.series.map(v=>v.index),[0,1,2]);
     assert.equal(adjusted.moments.find(m=>m.kind==='news')?.date,'2026-07-02');
     assert.throws(()=>intervalStudy(store,book,id,{...span,to:'2026-08-01'},when));
     assert.throws(()=>intervalStudy(store,book,{position:'other'},span,when));
@@ -54,6 +58,10 @@ test('区间事件按市场日期、关联资产与归档时间筛选，折算�
       return {model:'offline',content:'本地回执'};
     }});
     assert.equal(answer.answer,'本地回执');
+    store.put('newsItems',{...store.get<Record<string,unknown>>('newsItems','n'),id:'sat',url:'https://example.invalid/sat',
+      title:'周末消息',publishedAt:'2026-07-04T08:00:00Z',receivedAt:'2026-07-04T08:01:00Z'});
+    const weekend=intervalStudy(store,book,id,span,when).moments.find(m=>m.title==='周末消息');
+    assert.ok(weekend && weekend.close===undefined && weekend.barIndex===undefined);
     const cfg=getSettings(store);cfg.news.enabled=false;saveSettings(store,cfg);
     const quiet=intervalStudy(store,book,id,span,when);
     assert.equal(quiet.news.count,0);

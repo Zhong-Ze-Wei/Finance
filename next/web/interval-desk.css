@@ -58,3 +58,17 @@
 .span-local>small {margin-top:auto;color:var(--muted);}
 .span-period .span-switch {border-radius:11px;border:1px solid var(--border);padding:2px;gap:2px;}
 .span-period .span-switch button[aria-pressed=true] {font-weight:600;}
+
+.span-journal header {flex-wrap:wrap;row-gap:5px;}
+.span-journal article:is(:hover,:focus-within) {border-color:var(--accent);}
+.span-journal__price {margin-left:auto;font-variant-numeric:tabular-nums;}
+.span-summary__trend b {font-variant-numeric:tabular-nums;}
+.span-tabs {display:none;}
+@media(max-width:850px){
+  .span-tabs {display:flex;position:sticky;top:0;background:var(--surface);padding-block:5px;z-index:1;}
+  .span-tabs button {display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:42px;border:1px solid var(--border);}
+  .span-tabs button[aria-pressed=true] {font-weight:620;}
+  .span-body[data-pane=events] .span-qa,.span-body[data-pane=qa] .span-journal {display:none;}
+  .span-journal__price {white-space:nowrap;}
+  .span-switch:not(.span-tabs) button {min-height:37px;}
+}

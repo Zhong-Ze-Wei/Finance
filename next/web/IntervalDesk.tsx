@@ -8,13 +8,18 @@ import './interval-desk.css';
 
 const captions={news:'报道',move:'价格',alert:'提醒',screen:'筛选',action:'基金事件'} as const;
 const suggestions=['这段行情分成几个阶段？','波动较大的日子有什么报道？','哪些变化可能来自分红或折算？'];
-function Summary({prices:p}:{prices:NonNullable<SpanReport['prices']>}) {
+function Summary({prices:p,active}:{prices:NonNullable<SpanReport['prices']>;active?:Moment}) {
   const v=p.series.map(v=>v.close),lo=Math.min(...v),hi=Math.max(...v);
-  const path=v.map((n,i)=>(i?'L':'M')+(i*500/Math.max(1,v.length-1)).toFixed(1)+','+(hi===lo?24:46-43*(n-lo)/(hi-lo)).toFixed(1)).join(' ');
+  const x=(i:number)=>i*500/Math.max(1,p.count-1);
+  const path=p.series.map(({index,close:n},i)=>(i?'L':'M')+x(index).toFixed(1)+','+(hi===lo?24:46-43*(n-lo)/(hi-lo)).toFixed(1)).join(' ');
+  const selected=active?.barIndex!==undefined && active.close!==undefined?active:undefined;
   return <div className="span-summary">
-    <div className="span-summary__trend"><small>{p.count} 个收盘</small>
-      <b>{formatPrice(p.start)} → {formatPrice(p.finish)}</b>
-      <svg aria-hidden viewBox="0 0 500 50" preserveAspectRatio="none"><path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/></svg>
+    <div className="span-summary__trend"><small>{selected?selected.date+' 收盘':p.count+' 个收盘'}</small>
+      <b>{selected?formatPrice(selected.close):formatPrice(p.start)+' → '+formatPrice(p.finish)}</b>
+      <svg aria-hidden viewBox="0 0 500 50" preserveAspectRatio="none">
+        <path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>
+        {selected && <line x1={x(selected.barIndex!)} x2={x(selected.barIndex!)} y1="0" y2="50" stroke="var(--text)" strokeWidth="1.6" vectorEffect="non-scaling-stroke"/>}
+      </svg>
     </div>
     <div><small>收盘涨跌</small><strong style={{color:p.change==null?'var(--muted)':p.change>=0?'var(--positive)':'var(--negative)'}}>{p.change==null?'—':signed(p.change)+'%'}</strong></div>
     <div><small>最大收盘回撤</small><strong>{p.drawdown==null?'—':signed(p.drawdown)+'%'}</strong>
@@ -23,7 +28,7 @@ function Summary({prices:p}:{prices:NonNullable<SpanReport['prices']>}) {
     <div><small>最低</small><strong>{formatPrice(p.min)}</strong><small>{p.lowDay}</small></div>
   </div>;
 }
-function Journal({report:r}:{report:SpanReport}) {
+function Journal({report:r,point}:{report:SpanReport;point:(m?:Moment)=>void}) {
   const [kind,choose]=useState<Moment['kind']|'all'>('all');
   const [limit,more]=useState(14);
   const rows=r.moments.filter(m=>kind==='all'||m.kind===kind);
@@ -32,14 +37,17 @@ function Journal({report:r}:{report:SpanReport}) {
     <div className="span-switch">
       {(['all','news','move','action','alert','screen'] as const).map(k=>{
         const count=k==='all'?r.moments.length:r.moments.filter(x=>x.kind===k).length;
-        return (count||k==='all')?<button key={k} aria-pressed={k===kind} onClick={()=>{choose(k);more(14);}}>{k==='all'?'全部':captions[k]} {count}</button>:null;
+        return (count||k==='all')?<button key={k} aria-pressed={k===kind} onClick={()=>{point();choose(k);more(14);}}>{k==='all'?'全部':captions[k]} {count}</button>:null;
       })}
     </div>
     {r.news.oldest && <small>新闻档案范围 {r.news.oldest} 至 {r.news.latest}。本段收录 {r.news.count} 条{r.news.shown<r.news.count?'，列出最近 '+r.news.shown+' 条':''}。</small>}
     {!rows.length&&<p className="muted">本段暂无可列出的事件。</p>}
     <div className="span-journal__list" tabIndex={0} aria-label="区间事件列表">
-      {rows.slice(0,limit).map((m,i)=><article key={i} data-kind={m.kind}>
-        <header><b>{captions[m.kind]}</b><time>{m.date}</time>{m.late&&<span>后补</span>}</header>
+      {rows.slice(0,limit).map((m,i)=><article key={m.kind+m.date+i} data-kind={m.kind}
+        onPointerEnter={()=>point(m)} onPointerLeave={()=>point()} onFocus={()=>point(m)} onBlur={()=>point()}>
+        <header><b>{captions[m.kind]}</b><time>{m.date}</time>{m.late&&<span>后补</span>}
+          {m.close!==undefined&&<span className="span-journal__price">{r.basis==='adjusted'?'可比收盘':'收盘'} {formatPrice(m.close)}</span>}
+        </header>
         {m.url?<a target="_blank" rel="noreferrer" href={m.url} onClick={()=>track('news')}>{m.title} <ArrowUpRight size={14}/></a>:<strong>{m.title}</strong>}
         {m.note && <p>{m.note}</p>}
         {m.source && <small>{m.source}</small>}
@@ -73,6 +81,8 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
   const [dates,setDates]=useState(initial);
   const [span,apply]=useState(initial);
   const [then,filter]=useState(false);
+  const [tab,setTab]=useState<'events'|'qa'>('events');
+  const [active,point]=useState<Moment>();
   const [report,setReport]=useState<SpanReport>();
   const [err,setError]=useState('');
   const [q,ask]=useState('');
@@ -87,7 +97,7 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
   useEffect(()=>{
     const c=new AbortController();
     req.current=c;
-    setReport(undefined);setError('');setAiError('');say(undefined);setBusy(false);
+    setReport(undefined);point(undefined);setError('');setAiError('');say(undefined);setBusy(false);
     api<SpanReport>(path+'?'+new URLSearchParams({...span,basis,known}),{signal:c.signal})
       .then(v=>{if(!c.signal.aborted)setReport(v);})
       .catch(e=>{if(!c.signal.aborted)setError(e.message);});
@@ -115,12 +125,16 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
         {(['raw','adjusted'] as const).map(k=><button type="button" key={k} disabled={dirty}
           aria-pressed={report.basis===k} onClick={()=>chooseBasis(k)}>{k==='raw'?'原价':'可比价格'}</button>)}
       </div>}
-      <label className="checkbox"><input type="checkbox" checked={then} onChange={e=>filter(e.target.checked)}/><Clock3 size={15}/>只看截至当日已收录的新闻</label>
+      {(then||report?.news.oldest)&&<label className="checkbox"><input type="checkbox" checked={then} onChange={e=>filter(e.target.checked)}/><Clock3 size={15}/>只看截至当日已收录的新闻</label>}
     </form>
     {err?<p role="alert" className="notice">{err}</p>:!report?<p role="status">正在整理行情和事件…</p>:<>
-      {report.prices && <Summary prices={report.prices}/>}
+      {report.prices && <Summary prices={report.prices} active={active}/>}
       <p className="span-context">{report.symbol} · {report.basis==='raw'?'原价':'可比价格'} · {report.currency} · {report.timezone}　{report.notes.join(' ')}</p>
-      <div className="span-body">
+      <div role="group" aria-label="复盘内容" className="span-tabs span-switch">
+        <button aria-pressed={tab==='events'} onClick={()=>setTab('events')}><Newspaper size={16}/>事件 {report.moments.length}</button>
+        <button aria-pressed={tab==='qa'} onClick={()=>{point(undefined);setTab('qa');}}><MessagesSquare size={16}/>{report.ai?'问这段行情':'复盘要点'}</button>
+      </div>
+      <div className="span-body" data-pane={tab}>
         {report.ai ? <section className="span-qa">
           <h3><MessagesSquare size={20}/>问这段行情</h3>
           {answer?<div className="span-answer"><b>{answer.q}</b><p>{answer.answer}</p></div>:
@@ -136,7 +150,7 @@ export default function IntervalDesk({target,initial,earliest,latest,close}:Prop
               <button disabled={!report.ai||!q.trim()||busy||dirty} className="button button--primary" aria-label="发送问题">{busy?<LoaderCircle className="spin" size={17}/>:<ArrowUp size={18}/>}</button></footer>
           </form>
         </section> : <LocalReview report={report}/>}
-        <Journal report={report}/>
+        <Journal report={report} point={point}/>
       </div>
     </>}
   </Modal>;
