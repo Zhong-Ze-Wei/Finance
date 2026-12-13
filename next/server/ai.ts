@@ -1,3 +1,5 @@
+import { Store } from './store.ts';
+import { observe } from './observation.ts';
 import { createHash } from 'node:crypto';
 import type { AiClient, AiSettings, StoreLike } from '../shared/contracts.ts';
 
@@ -176,6 +178,7 @@ export function createAiClient(options: {
         return safe ? [safe] : [];
       });
       if (!input.webSearch || (cached.searchCalls && sources?.length)) {
+        if(store instanceof Store)observe(store,+startedAt,{'ai.cache':1});
         return { content: cached.content, model: cached.model, cached: true, sources, searchCalls: cached.searchCalls };
       }
     }

@@ -6,6 +6,7 @@ import { colorClass, formatPrice, signed } from './api.ts';
 import { workspacePreference } from './workspace-session.ts';
 import { barDate, chartBars, chartCloseChange, chartCoverageNote, chartRangeWindow, limitChartBars, pannedChartBars, selectedBarIndex, stepChartSelection } from './chart-data.ts';
 import { targetPlacement } from './price-target.ts';
+import { track } from './usage.ts';
 import { TimeNavigator } from './TimeNavigator.tsx';
 import { rollBars,resolvePeriod,type Resolution } from './chart-data.ts';
 import { Modal } from './Modal.tsx';
@@ -190,6 +191,7 @@ export default function PriceChart({ bars, intraday=false, closeOnly=false, reme
     chartElement.current?.focus({preventScroll:true});
   }
   function selectRange(value: number) {
+    track('chartRange');
     autoCount.current=0;
     if (value===range && !viewport && !olderError) {
       if(value===0) void expandHistory();

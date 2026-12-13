@@ -10,6 +10,7 @@ import { notificationPlan } from './channel-selection.ts';
 import { schedulerStatus } from './scheduler-status.ts';
 import ChannelConnection, { checkEmailChannel, testChannel, type AccountCheck } from './ChannelConnection.tsx';
 import type { ChannelTest } from './channel-test.ts';
+import Observations from './Observations.tsx';
 import AccountSettings from './AccountSettings.tsx';
 
 export type SettingsTab = 'channels' | 'ai' | 'news' | 'background' | 'data' | 'account';
@@ -205,6 +206,7 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
         <p className="form-note">{notificationPlan(dashboard.channels, settings.reportChannelIds).description}</p>
       </section>}
     </form>
+    {tab==='data' && <Observations/>}
     <div hidden={tab !== 'data'} className="settings__bottom"><section className="panel settings__section"><div className="panel__header"><div><h2>数据与迁移</h2></div><Upload size={21} /></div><p>旧版保持原样。导入前可预览资产、顺序和提醒的映射结果。</p><div className="settings__buttons"><button className="button" onClick={event=>enter(event.currentTarget,()=>setImporting(true))}><Upload size={16} />导入旧版</button><button className="button" disabled={busy === 'export'} onClick={() => void download()}><Download size={16} />导出数据</button></div></section>
       {!dashboard.viewer&&<AlertApiExample channels={dashboard.channels}/>}</div>
     <section hidden={tab !== 'data'} className="settings__section"><div className="panel__header"><div><h2>运行状态</h2></div><Server size={21} /></div><div className="health-grid"><div><span>服务内存</span><strong>{health.memoryRss ? `${formatNumber(health.memoryRss / 1024 / 1024, 1)} MiB` : '—'}</strong></div><div><span>已运行</span><strong>{health.uptimeSeconds != null ? `${formatNumber(health.uptimeSeconds / 60, 0)} 分钟` : '—'}</strong></div><div><span>最近行情检查</span><strong>{dateTime(health.lastPoll?.at)}</strong></div><div><span>{schedulerStatus(health.scheduler, health.observedAt ? Date.parse(health.observedAt) : Date.now())}</span><strong>{dateTime(health.scheduler?.lastTickAt)}</strong></div></div>{health.scheduler?.error && <ErrorBox message={health.scheduler.error} />}{(health.deliveryBacklog ?? 0) > 0 && <p className="notice">有 {health.deliveryBacklog} 条通知逾期处理，请检查通知后台任务。</p>}{health.market?.some(item => item.error) && <details className="evidence"><summary>查看数据源异常</summary>{health.market.filter(item => item.error).map(item => <p key={item.id}>{dashboard.instruments.find(instrument => instrument.id === item.id)?.name || item.id}：{item.error}</p>)}</details>}</section>

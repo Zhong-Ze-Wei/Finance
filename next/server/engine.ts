@@ -1,3 +1,4 @@
+import { observe } from './observation.ts';
 import { createTechnicalAccumulator, technicalFactors } from './technical-factors.ts';
 import {chartPeriods} from '../shared/chart-periods.ts';
 import { mainlandSinaSession } from '../shared/mainland-session.ts';
@@ -118,6 +119,7 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
   }
   function evaluateAll(unavailable?: ReadonlySet<string>) {
     let events = 0;
+    const counts={eligible:0,evaluated:0,missingQuote:0,budgetStops:0,missingHistory:0,duplicate:0};
     const views = new Map(getViews().map(v => [v.id, v]));
     const blocked = unavailable ?? new Set(store.list<{id:string;status?:string;error?:string}>('marketHealth')
       .filter(item => item.status === 'no_trade' || item.status === 'quote_error' ||
@@ -129,8 +131,9 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
     store.transaction(() => {
       for (const rule of store.list<Rule>('rules')) {
         const view = views.get(rule.positionId);
-        if (!view?.quote || blocked.has(view.instrumentId)) continue;
-        if (view.dailyAlertLimit && dailyRuleEvents(store,view.id,now(),getSettings(store).timezone)>=view.dailyAlertLimit) continue;
+        if(rule.enabled) counts.eligible++;
+        if (!view?.quote || blocked.has(view.instrumentId)) { if(rule.enabled) counts.missingQuote++;continue; }
+        if (view.dailyAlertLimit && dailyRuleEvents(store,view.id,now(),getSettings(store).timezone)>=view.dailyAlertLimit) {if(rule.enabled) counts.budgetStops++;continue;}
         let factors: Parameters<typeof evaluateRule>[6];
         if (metricUsesHistory(rule.metric)) {
           const { asOf } = view.quote;
@@ -159,15 +162,20 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
             histories.set(key, history);
           }
           // Preserve state during stale history so recovery can evaluate this quote.
-          if (!history.fresh) continue;
+          if (!history.fresh) { if(rule.enabled) counts.missingHistory++;continue; }
           factors = history.factors;
         }
         const old = store.get<RuleState>('ruleStates', rule.id);
         const result = evaluateRule(rule, view, view.quote, old, now(), [], factors);
+        if(rule.enabled) {
+          if (old?.observationKey && result.state.observationKey===old.observationKey) counts.duplicate++;
+          else if(result.state.lastObservedAt && result.state.lastObservedAt!==old?.lastObservedAt) counts.evaluated++;
+        }
         store.put('ruleStates', result.state);
         if (result.event) { enqueueEvent(store, result.event); events++; }
       }
     });
+    if(!getSettings(store).demoMode)observe(store,+now(),counts);
     return events;
   }
   async function barsFor(instrument: Instrument, interval:BarInterval='1d') {
@@ -237,6 +245,7 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
   }
   async function poll() {
     if (polling || !store.acquireLease('market-poll', owner, 90000, now().getTime())) return { busy: true, events: 0, errors: [] };
+    const pollStart=performance.now();
     polling = true; const errors: Array<{instrumentId: string; error: string}> = [];
     const unavailable = new Set<string>();
     try {
@@ -273,6 +282,7 @@ export function createEngine(store: Store, options: { now?: () => Date; quoteFet
         }));
       }
       const events = evaluateAll(unavailable);
+      if(!getSettings(store).demoMode)observe(store,+now(),{polls:1,quoteChecks:instruments.length,quoteBlocked:unavailable.size,pollErrors:errors.length},{poll:performance.now()-pollStart});
       store.put('meta', { id: 'poll', at: now().toISOString(), errors, events });
       return { busy: false, events, errors };
     } finally { polling = false; store.releaseLease('market-poll', owner); }

@@ -51,6 +51,7 @@ import { alertEventPrefix, allowsAlertRequest } from './alert-scope.ts';
 import { checkMemberChannel, checkMemberSettings, memberNewsOrigins } from './member-policy.ts';
 import { packChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
 
+import { clientObservation,flushObservation,observation,observeHTTP,uiEnabled } from './observation.ts';
 import type { MarketBook } from './discovery/book.ts';
 
 type Options = { market?:MarketBook; serverAiKey?: string; store: Store; token?: string; alertApiToken?: string; loginPasswordHash?: string; publicBasePath?: string; now?: () => Date; fetchImpl?: typeof fetch; allowPrivateWebhooks?: boolean; staticDir?: string; dataDir?: string; engineOptions?: Parameters<typeof createEngine>[1]; memberId?: string; canDeliver?:()=>boolean };
@@ -232,6 +233,25 @@ export function createApplication(options: Options) {
     if (options.memberId && /^\/demo(?:\/|$)/i.test(req.path)) return res.status(403).json({error:'私有工作区读取真实行情。',code:'MEMBER_PROVIDER'});
     next();
   });
+  app.use('/api/v1',observeHTTP(store,now));
+  app.get('/api/v1/observation', tracked(async (req,res)=>{
+    const days=Number(req.query.days ?? 7);
+    if(![1,7,30,90].includes(days))throw new AppError('统计范围支持 1、7、30 或 90 天');
+    await sendWorkspaceJson(req,res,observation(store,now(),days,market));
+  }));
+  app.put('/api/v1/observation/preference',(req,res)=>{
+    if(typeof req.body?.enabled!=='boolean')throw new AppError('请选择是否记录交互计数');
+    store.put('prefs',{id:'usage',enabled:req.body.enabled});
+    res.json({enabled:req.body.enabled});
+  });
+  let uiWindow=0,uiCount=0;
+  app.post('/api/v1/observation/batch',(req,res)=>{
+    const at=+now();
+    if(at-uiWindow>=60_000) {uiWindow=at;uiCount=0;}
+    if(++uiCount>30)throw new AppError('计数提交过于频繁',429);
+    if(!clientObservation(store,at,req.body))throw new AppError('未启用交互计数或格式不合法');
+    res.json({ok:true});
+  });
   app.get('/api/v1/market/status', (_req,res)=>{
     res.json({snapshot:market?.info() ?? null,refresh:market?.status() ?? null,
       sessions:market?.recent(24) ?? [],...(!options.memberId && {runs:market?.runSummary() ?? []})});
@@ -333,7 +353,7 @@ export function createApplication(options: Options) {
       }
       return [[channel.id, test] as const];
     }));
-    await sendWorkspaceJson(req,res,{ positions, authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
+    await sendWorkspaceJson(req,res,{ positions, uiObservation:uiEnabled(store), authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
   }));
   app.get('/api/v1/board', (_req, res) => res.json(getBoard(store)));
   app.get('/api/v1/research/companies/:symbol', tracked(async (req, res) => {
@@ -1062,6 +1082,6 @@ export function createApplication(options: Options) {
     const failure = apiFailure(error);
     res.status(failure.status).json({ error: failure.message, code: failure.code });
   });
-  const waitForRequests = () => Promise.allSettled(pendingRequests);
+  const waitForRequests = async () => {await Promise.allSettled(pendingRequests);flushObservation(store,+now(),true);};
   return { app, engine, news, market, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
 }

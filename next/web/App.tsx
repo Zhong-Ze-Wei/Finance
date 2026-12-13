@@ -1,3 +1,4 @@
+import { configureUsage,track } from './usage.ts';
 import {chartPeriods, supportsExtendedDailyHistory, type BarInterval} from '../shared/chart-periods.ts';
 import { mainlandSinaSession } from '../shared/mainland-session.ts';
 import { unpackChartCandles, type ChartCandle } from '../shared/chart-wire.ts';
@@ -147,6 +148,7 @@ function AssetCard({ position, selected, onSelect, trend, marketLabel, reminder,
 }
 
 export default function App() {
+  const firstOpen=useRef(true),firstChart=useRef(true);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null), [selectedId, setSelectedId] = useState<string | null>(rememberedSelection);
   const [category, setCategory] = useState<AssetCategory>('all');
   const [finderOrigin, setFinderOrigin] = useState<'watchlist'|'research'|null>(null);
@@ -238,6 +240,8 @@ export default function App() {
             else chartCache.current.set(key,{data:readChartData(data),revision:current?0:-1,fetchedAt:current?Date.now():0});
           }
         }
+        configureUsage(!!dashboard.uiObservation);
+        if(firstOpen.current){firstOpen.current=false;track('open');}
         setDashboard(dashboard);
         setError(null);
         setBrowserOffline(false);
@@ -286,6 +290,7 @@ export default function App() {
   }, [category, currentId, railKey, revealCard]);
   const selected = dashboard?.positions.find(position => position.id === currentId);
   const market = useMarketPage(Boolean(selected && !authRequired && !dashboard?.settings.demoMode));
+  useEffect(()=>{if(market.page==='research')track('research');},[market.page]);
   const researchKey = selected ? researchSessionKey(selected.id,selected.instrumentId) : '';
   const watchArticles = useCallback((listener:()=>void)=>researchSessions.subscribe(researchKey,listener),[researchSessions,researchKey]);
   const readArticles = useCallback(()=>researchSessions.read(researchKey).articles,[researchSessions,researchKey]);
@@ -309,6 +314,9 @@ export default function App() {
   const observedAt = Date.parse(String(dashboard?.health.observedAt ?? ''));
   const mainlandSession = selected && interval === '1d' ? mainlandSinaSession(selected.instrument,observedAt) : null;
   const lastChartBar = ((chart?.key === chartKey ? chart?.data : cachedChart?.data) ?? previewChart)?.bars.at(-1);
+  useEffect(()=>{
+    if(firstChart.current && lastChartBar){firstChart.current=false;track('ready',performance.now());}
+  },[lastChartBar]);
   const readingChart = useReadingChart(!authRequired && market.page==='research' && Boolean(lastChartBar), chartAsset);
   const lastChartSession = lastChartBar?.sessionDate ?? lastChartBar?.time.slice(0,10);
   const waitingForClose = Boolean(mainlandSession?.dailyDue && lastChartSession !== mainlandSession.date);
@@ -322,7 +330,7 @@ export default function App() {
     } catch { /* Storage can be unavailable in private sessions. */ }
   }, [hasDashboard, rememberedId, selectedId]);
   useEffect(() => {
-    const unauthorized = () => { researchSessions.clear(); dashboardRequest.current.invalidate(); forgetWorkspaceHint(); setAuthRequired(true); };
+    const unauthorized = () => { configureUsage(false);researchSessions.clear(); dashboardRequest.current.invalidate(); forgetWorkspaceHint(); setAuthRequired(true); };
     const reload = () => { researchSessions.clear(); forgetWorkspaceHint();window.location.reload(); };
     const changed = (event:StorageEvent) => { if(event.key===sessionChangeKey)reload(); };
     const invitation = () => { if(invitationInUrl())reload(); };
@@ -355,6 +363,7 @@ export default function App() {
     ruleDeliveryTrigger.current=null;
     chartRuleTrigger.current=null;
     setChartTargetChoices({});
+    configureUsage(false);firstOpen.current=true;firstChart.current=true;
     setDashboard(null); setChart(null); setRuleListPositionId(null); setReminderView(null); setReminderRecordsMode(null); setReportPreviewOpen(false); setStrategyOpen(null); setPositionForm(null); setRuleForm(null); setBoardOpen(false); setThemeOpen(false); setStandaloneNews(null); setLevelPositionId(null); setSettingsOpen(null); setRecordsOpen(null); setEventDetail(null); setReplay(null); setAnalysis(null); setResearchOpen(null); setToast(null);
     
   }, [authRequired]);
@@ -437,6 +446,7 @@ export default function App() {
     catch (e) { notify((e as Error).message, true); return undefined; } finally { setBusy(''); }
   }
   function selectAsset(id: string) {
+    if(id!==selectedId)track('card');
     if (standaloneNews?.parked && standaloneNews.positionId!==id) setStandaloneNews(null);
     setToast(previous=>previous?.assetId ? null : previous);
     setChartTargetKey(null);
