@@ -12,7 +12,9 @@ printf '%s\n' "$code_sha" | grep -Eq '^[0-9a-f]{64}$'
 printf '%s\n' "$market_sha" | grep -Eq '^[0-9a-f]{64}$'
 exec 8>/run/lock/finance-install.lock
 flock -n 8
-export PATH=/opt/node-v24.21.0-linux-x64/bin:/usr/bin:/bin
+# Debian installs runuser in /usr/sbin. The switch inherits this path too.
+export PATH=/opt/node-v24.21.0-linux-x64/bin:/usr/sbin:/usr/bin:/sbin:/bin
+command -v runuser >/dev/null || { echo 'Missing runuser for Finance account checks.' >&2; exit 1; }
 test "$(node -p 'process.versions.node.split(".")[0]')" = 24
 test -f /root/finance-switch-144.sh
 test -s /etc/finance/finance.env
