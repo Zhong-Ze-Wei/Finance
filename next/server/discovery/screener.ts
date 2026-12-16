@@ -131,9 +131,13 @@ export function screen(book:MarketBook,snapshot:Snapshot,spec:ScreenSpec) {
     key,representative:items[0],count:items.length,related:membership.get(rowKey(items[0],true))??1,also:items.slice(1,4),
   }));
   const incomplete=snapshot.rows.filter(r=>uncertainCodes.has(r.code)).sort((a,b)=>Number(a.available)-Number(b.available)||a.code.localeCompare(b.code)).slice(0,8).map(withExtras);
-  function page(runId:string,page:number,size:number):ScreenResult {
+  function page(runId:string,page:number,size:number,fullGroups=false):ScreenResult {
+    const slice=result.slice((page-1)*size,page*size);
+    // Include only members that passed this exact run. The research endpoint
+    // also lists products that failed, and isn't a substitute for this list.
+    const visible=fullGroups?slice.map(g=>({...g,also:groups.get(g.key)!.slice(1)})):slice;
     return {runId,spec,info:snapshot.info,total:result.length,eligible,matched:included.size,unknown:uncertainCodes.size,
-      incomplete,steps,warnings:reasons,page,size,groups:result.slice((page-1)*size,page*size)};
+      incomplete,steps,warnings:reasons,page,size,groups:visible};
   }
   function explain(code:string):Explanation | undefined {
     const found=snapshot.rows.find(r=>r.code===code);if(!found)return;

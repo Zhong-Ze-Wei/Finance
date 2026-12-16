@@ -319,6 +319,25 @@ test('私有发现 API 对照手配、草稿与保存版本，受限令牌与不
   try {
     await a.call('/discovery/catalog','GET',undefined,'',401);
     await a.call('/discovery/catalog','GET',undefined,alert,403);
+    const explore={strategy:'low',page:1,size:5};
+    await a.call('/discovery/opportunities','POST',explore,alert,403);
+    await a.call('/discovery/opportunities','POST',{...explore,size:48},token,422);
+    const overview=await a.call('/discovery/opportunities','POST',explore);
+    assert.equal(overview.counts.low,1);
+    assert.equal(overview.groups[0].count,2);
+    const plan={name:'等企稳',spec:{...templates[1].spec,group:false,query:'510300'}};
+    await a.call('/screens','POST',{...plan,subscription:options},token,422);
+    assert.deepEqual(await a.call('/screens'),[]);
+    const request={...plan,subscription:{...options,mode:'record',channelIds:[]}};
+    const started=await a.call('/screens','POST',request,token,201);
+    await a.call('/screens','POST',request,token,409);
+    const wait=(await a.call('/screens?summary=waiting'))[0];
+    assert.equal(wait.tracking.phase,'baseline');
+    assert.equal(wait.progress.checks.filter((x:any)=>x.result).length,3);
+    assert.equal(wait.progressDay,day(7));
+    assert.equal(a.store.list('deliveries').length,0);
+    assert.deepEqual(await c.call('/screens?summary=waiting'),[]);
+    await a.call('/screens/'+started.id+'?version=1','DELETE');
     const draft=await a.call('/discovery/drafts','POST',{prompt:examples[0]});
     assert.equal(draft.availability.count,1);
     assert.deepEqual(await a.call('/screens'),[]);

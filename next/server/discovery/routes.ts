@@ -4,7 +4,7 @@ import type { ScreenChange } from '../../shared/subscriptions.ts';
 import { randomUUID } from 'node:crypto';
 import { Router,type Request,type Response } from 'express';
 import { categories,factors,venues } from '../../shared/discovery.ts';
-import { templates,type SavedScreen } from '../../shared/screen.ts';
+import { opportunityTemplates,templates,type SavedScreen } from '../../shared/screen.ts';
 import { packChartCandles } from '../../shared/chart-wire.ts';
 import { AppError,getSettings } from '../domain.ts';
 import type { Store } from '../store.ts';
@@ -30,7 +30,7 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
     if(!snapshot) throw new AppError(id?'找不到指定快照':'收盘数据正在准备中，稍后可查看首批结果。',id?404:503,'MARKET_WARMING');
     return snapshot;
   }
-  function preview(req:Request,res:Response,spec:SavedScreen['spec']) {
+  function preview(req:Request,res:Response,spec:SavedScreen['spec'],opportunity?:string) {
     const snapshot=data(req.body?.snapshot);
     const page=integer(req.body?.page??1,1,2000);
     const size=integer(req.body?.size??12,1,48);
@@ -39,7 +39,12 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
     while(previews.size>=24)previews.delete(previews.keys().next().value!);
     previews.set(runId,{spec,snapshot:snapshot.info.id,expires:+now()+600000});
     const result=screen(book,snapshot,spec);
-    const response=result.page(runId,page,size);
+    const response=result.page(runId,page,size,!!opportunity);
+    if(opportunity){
+      const counts=Object.fromEntries(opportunityTemplates.map(t=>[t.id,t.id===opportunity?response.total:
+        screen(book,snapshot,{...t.spec,query:spec.query}).groups.length]));
+      return send(req,res,{...response,counts});
+    }
     // Count computations, not people. Further pages and release probes do
     // not add another sample. Only aggregate counts leave the screener.
     if(page===1 && req.get('X-Finance-Probe')!=='1')observe(store,+now(),{
@@ -55,6 +60,13 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
   api.get('/discovery/catalog',async(req,res)=>send(req,res,{
     schema:'etf/1',factors,venues,categories,templates,latest:book.info()??null,status:book.status(),sessions:book.recent(45),
   }));
+  api.post('/discovery/opportunities',async(req,res)=>{
+    const body=object(req.body,['strategy','query','snapshot','page','size']);
+    const preset=opportunityTemplates.find(t=>t.id===body.strategy);
+    if(!preset)throw new AppError('未知的发现策略');
+    integer(body.size,1,6);
+    await preview(req,res,{...preset.spec,query:text(body.query??'',60,true)},preset.id);
+  });
   api.post('/discovery/preview',async(req,res)=>{
     object(req.body,['spec','snapshot','page','size']);
     await preview(req,res,readSpec(req.body.spec));
@@ -91,14 +103,41 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
   });
   api.get('/screens',async(req,res)=>{
     const items=store.list<SavedScreen>('screens',{newestFirst:true});
+    if(req.query.summary==='waiting'){
+      const snapshot=book.snapshot();
+      return send(req,res,items.map(s=>{
+        const tracking=screenStatus(store,s.id);
+        const view=tracking?viewSubscription(store,s.id):undefined;
+        // Only simple, single-product watches have independent milestones.
+        // Never flatten OR, ranking or time-window logic into a checklist.
+        const q=s.spec.where;
+        const simple=!s.spec.group && /^\d{6}$/.test(s.spec.query) && !s.spec.top &&
+          !s.spec.formulas.length && 'all' in q && q.all.length>0 && q.all.every(c=>'field' in c);
+        const progress=simple && snapshot?screen(book,snapshot,s.spec).explain(s.spec.query):undefined;
+        return {...s,tracking,progress,progressDay:progress?snapshot?.info.day:undefined,
+          recent:view?.latest?.changes.slice(0,3),note:view?.note,due:view?.due};
+      }));
+    }
     await send(req,res,req.query.summary==='1'?items.map(s=>({...s,tracking:screenStatus(store,s.id)})):items);
   });
   api.post('/screens',(req,res)=>{
     if(store.list('screens').length>=40)throw new AppError('每个工作区最多保存 40 套条件');
-    const body=object(req.body,['name','spec']);
+    const body=object(req.body,['name','spec','subscription']);
     const created=now().toISOString();
     const item:SavedScreen={id:randomUUID(),name:text(body.name),spec:readSpec(body.spec),createdAt:created,updatedAt:created,version:1};
-    store.put('screens',item);res.status(201).json(item);
+    store.transaction(()=>{
+      if(body.subscription!==undefined){
+        const duplicate=store.list<SavedScreen>('screens').some(s=>JSON.stringify(s.spec)===JSON.stringify(item.spec));
+        if(duplicate)throw new AppError('相同条件已保存，请到「我的等待」查看。',409);
+      }
+      store.put('screens',item);
+      if(body.subscription!==undefined){
+        const at=now(),sub=saveSubscription(store,item,body.subscription,at);
+        if(!sub.enabled)throw new AppError('请确认跟踪方式');
+        runSubscription(book,store,sub,at);
+      }
+    });
+    res.status(201).json(item);
   });
   api.patch('/screens/:id',(req,res)=>{
     const prior=getScreen(store,req.params.id);

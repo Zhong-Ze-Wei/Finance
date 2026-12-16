@@ -25,6 +25,8 @@ export const templates:Template[]=[
   preset('grid','区间震荡','观察往返和区间宽度，不预测收益',[atom('efficiency60','lte',20),atom('crosses60','gte',6),atom('range60','gte',8),atom('med20','gte',1000)],'crosses60'),
   preset('regression','回归下沿','与昨日已知通道比较',[atom('z60','lte',-1.5),atom('fit60','gte',25),atom('med20','gte',1000)],'z60','asc'),
 ];
+export const opportunityTemplates=['low','recover','cost'].map(id=>templates.find(t=>t.id===id)!);
+export type OpportunityResult=ScreenResult & {counts:Record<string,number>};
 export type Candidate = DiscoveryRow & {custom?:Record<string,number>};
 export type MatchGroup={key:string;representative:Candidate;count:number;related:number;also:Candidate[]};
 export type ScreenResult={
