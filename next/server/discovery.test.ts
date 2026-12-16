@@ -370,9 +370,9 @@ test('私有发现 API 对照手配、草稿与保存版本，受限令牌与不
     assert.equal((await a.call(path+'/changes')).find((v:{id:string})=>v.id===fixture.id).reviewedAt,at(7).toISOString());
     await a.call('/discovery/preview','POST',{spec:draft.spec,page:2});
     const samples=(await a.call('/observation?days=7')).totals;
-    assert.equal(samples['screen.previews'],2);
-    assert.equal(samples['screen.eligible'],6);
-    assert.equal(samples['screen.matched'],4);
+    assert.equal(samples['screen.previews'],3);
+    assert.equal(samples['screen.eligible'],6+overview.eligible);
+    assert.equal(samples['screen.matched'],4+overview.matched);
     assert.equal(samples['screen.empty'],0);
     await c.call(path+'/changes','GET',undefined,token,404);
     await c.call(path+'/runs','POST',{},token,404);

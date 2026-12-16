@@ -40,17 +40,17 @@ export function discoveryRoutes({book,store,now,send}:DiscoveryOptions) {
     previews.set(runId,{spec,snapshot:snapshot.info.id,expires:+now()+600000});
     const result=screen(book,snapshot,spec);
     const response=result.page(runId,page,size,!!opportunity);
-    if(opportunity){
-      const counts=Object.fromEntries(opportunityTemplates.map(t=>[t.id,t.id===opportunity?response.total:
-        screen(book,snapshot,{...t.spec,query:spec.query}).groups.length]));
-      return send(req,res,{...response,counts});
-    }
     // Count computations, not people. Further pages and release probes do
     // not add another sample. Only aggregate counts leave the screener.
     if(page===1 && req.get('X-Finance-Probe')!=='1')observe(store,+now(),{
       'screen.previews':1,'screen.empty':Number(response.total===0),
       'screen.eligible':response.eligible,'screen.unknown':response.unknown,'screen.matched':response.matched,
     });
+    if(opportunity){
+      const counts=Object.fromEntries(opportunityTemplates.map(t=>[t.id,t.id===opportunity?response.total:
+        screen(book,snapshot,{...t.spec,query:spec.query}).groups.length]));
+      return send(req,res,{...response,counts});
+    }
     return send(req,res,response);
   }
   api.use(['/discovery','/market/instruments','/screens'],(_req,_res,next)=>{
