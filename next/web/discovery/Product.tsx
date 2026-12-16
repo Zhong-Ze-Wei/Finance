@@ -27,12 +27,12 @@ export function fieldText(row:Row,k:string) {
   const v=valueOf(row,k);
   return Object.hasOwn(factors,k)?formatFactor(k as Factor,v):v==null?'暂无':v.toFixed(2);
 }
-function Watch({row,controls}:{row:Row;controls:ProductControls}) {
+export function Watch({row,controls}:{row:Row;controls:ProductControls}) {
   const on=controls.watched.has(row.code);
   return <button type="button" className="etf-watch" disabled={!!controls.busy} data-active={on} aria-label={(on?'查看关注 ':'关注 ')+row.name}
     onClick={()=>controls.onWatch(row)}>{on?<Check size={15}/>:<Plus size={15}/>}{controls.busy===row.code?'添加中':on?'已关注':'关注'}</button>;
 }
-function Compare({row,controls}:{row:Row;controls:ProductControls}) {
+export function Compare({row,controls}:{row:Row;controls:ProductControls}) {
   const added=controls.chosen.some(r=>r.code===row.code);
   return <button type="button" className="etf-compare" aria-label={(added?'移出对比 ':'加入对比 ')+row.name} aria-pressed={added} onClick={()=>controls.onCompare(row)}>
     {added?<Check size={15}/>:<Scale size={15}/>}对比</button>;

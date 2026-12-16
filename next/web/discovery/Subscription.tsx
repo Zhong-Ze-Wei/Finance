@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {Bell,CalendarCheck,Check,Mail,Pause} from 'lucide-react';
 import type {Channel,Dashboard} from '../../shared/contracts.ts';
-import type {SavedScreen} from '../../shared/screen.ts';
+import {describe,type SavedScreen} from '../../shared/screen.ts';
 import {changeLabels,deliveryModes,type ChangeType,type ScreenChange,type Subscription,type SubscriptionView} from '../../shared/subscriptions.ts';
 import {api,dateTime,json} from '../api.ts';
 import {ErrorBox,Modal} from '../components.tsx';
@@ -13,7 +13,9 @@ type Props={screen:SavedScreen;dashboard:Dashboard;onChannels:()=>void;onChannel
 const initial:ChangeType[]=['entered','left','replaced'];
 export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onChannels,close,done}:Props) {
   const path='/screens/'+screen.id;
-  const [status,setStatus]=useState<SubscriptionView>();
+  const creating=!screen.id;
+  const [name,setName]=useState(screen.name.slice(0,48));
+  const [status,setStatus]=useState<SubscriptionView|undefined>(creating?{blocked:false}:undefined);
   const [history,setHistory]=useState<ScreenChange[]>([]);
   const [mode,choose]=useState<Subscription['mode']>('record');
   const [changes,select]=useState<ChangeType[]>(initial);
@@ -25,6 +27,7 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
   const [error,fail]=useState('');
   const [channels,setChannels]=useState(dashboard.channels);
   useEffect(()=>{
+    if(creating)return;
     const ctrl=new AbortController();
     Promise.all([api<SubscriptionView>(path+'/subscription',{signal:ctrl.signal}),api<ScreenChange[]>(path+'/changes',{signal:ctrl.signal})])
     .then(([view,records])=>{
@@ -36,7 +39,7 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
       }
     }).catch(e=>{if(!ctrl.signal.aborted)fail(e.message);});
     return ()=>ctrl.abort();
-  },[path]);
+  },[path,creating]);
   const prev=status?.subscription;
   const details=ruleDeliveryStatus(channels,ids,dashboard.channelTests);
   const ready=mode==='record'||(ids.length>0&&details.destinations.length===ids.length);
@@ -58,19 +61,25 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
       const data=enabled?{mode,changes:mode==='record'?initial:changes,afterDays:changes.includes('retained')&&mode!=='record'?after:5,hour:mode==='record'?21:hour,quiet}:{
         mode:prev?.mode,changes:prev?.changes,afterDays:prev?.afterDays,hour:prev?.hour,quiet:prev?.quiet,
       };
-      const r=await api<SubscriptionView>(path+'/subscription',json({...data,enabled,screenVersion:screen.version,
-        version:prev?.version??0,channelIds,versions},'PUT'));
+      const subscription={...data,enabled,screenVersion:screen.version,version:prev?.version??0,channelIds,versions};
+      if(creating){
+        await api('/screens',json({name:name.trim(),spec:screen.spec,subscription}));
+        track('save');track('subscribe');done('已添加到「我的等待」');return;
+      }
+      const r=await api<SubscriptionView>(path+'/subscription',json(subscription,'PUT'));
       if(enabled)track('subscribe');
       done(enabled?(r.latest?'已建立 '+r.latest.day+' 基线，首次不发送。':'已保存，等待收盘快照完成核对。'):'已暂停订阅。');
     }catch(e){fail((e as Error).message);}finally{sending(false);}
   }
-  return <Modal title="跟踪筛选变化" subtitle={screen.name+' · v'+screen.version} variant="center" className="modal--subscription" onClose={close}>
+  return <Modal title={creating?'添加到我的等待':'跟踪筛选变化'} subtitle={creating?undefined:screen.name+' · v'+screen.version} variant="center" className="modal--subscription" onClose={close}>
     <div className="etf-sub">
       <ErrorBox message={error}/>
       {!status&&!error&&<p>读取订阅状态…</p>}
       {status&&<>
+        {creating&&<><label className="wait-name">跟踪名称<input maxLength={48} value={name} onChange={e=>setName(e.target.value)}/></label>
+        <p>{screen.spec.query&&screen.spec.query+' · '}{describe(screen.spec.where,screen.spec)}</p></>}
         <div className="etf-sub__summary">
-          <CalendarCheck size={20}/><div><b>{!prev?.enabled?'尚未跟踪':status.blocked?'发送已暂停':status.latest?
+          <CalendarCheck size={20}/><div><b>{creating?(screen.spec.group?'跟踪符合条件的方向':'跟踪这只 ETF'):!prev?.enabled?'尚未跟踪':status.blocked?'发送已暂停':status.latest?
             status.latest.day+' · '+status.latest.matched+' 项入选':'等待收盘数据齐备'}</b>
             <small>{status.note || (status.due?'下次汇总 '+dateTime(status.due):'按最新完整收盘数据跟踪。首次建立名单，不发送历史变化。')}</small>
           </div>
@@ -92,7 +101,7 @@ export default function SubscriptionDialog({screen,dashboard,onChannelSaved,onCh
         <p className="etf-note">缺少报价时保留原名单。{prev?.enabled?'重新保存会清空待发汇总，用当前名单重新开始。':''}</p>
         <footer>
           {prev?.enabled&&<button className="button" disabled={busy} onClick={()=>void save(false)}><Pause size={15}/>停订</button>}
-          <button className="button button--primary" disabled={busy||!ready||(mode!=='record' && !changes.length)}
+          <button className="button button--primary" disabled={busy||!ready||(creating&&!name.trim())||(mode!=='record' && !changes.length)}
             onClick={()=>void save(true)}>{mode==='record'?<Check size={16}/>:<Bell size={16}/>}{busy?'保存中…':mode==='record'?'开始记录':prev?.enabled?'更新订阅':'确认订阅'}</button>
         </footer>
       </>}

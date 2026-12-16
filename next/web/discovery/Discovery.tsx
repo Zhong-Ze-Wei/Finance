@@ -12,13 +12,16 @@ import {Filters} from './Filters.tsx';
 import Natural from './Natural.tsx';
 import Advanced from './Advanced.tsx';
 import SubscriptionDialog from './Subscription.tsx';
+import {Opportunities} from './Opportunities.tsx';
+import Waiting,{type SavedItem} from './Waiting.tsx';
 import './discovery.css';
+import './opportunities.css';
 
 type Props={dashboard:Dashboard;onAdded:(p:Position,instrument:Instrument)=>void;onOpen:(p:PositionView)=>void;onChannels:()=>void;onChannelSaved:(c:Channel)=>void};
 type Catalog={latest:MarketInfo|null;sessions:MarketInfo[];status:RefreshStatus};
 const icons=[Layers3,ChartSpline,ArrowDownUp,Coins,TrendingUp,Waves,ChartNoAxesCombined];
 const size=12;
-type SavedItem=SavedScreen&{tracking?:ScreenStatus};
+type Section='opportunities'|'waiting'|'pro';
 function StatusLine({tracking:t}:{tracking?:ScreenStatus}) {
   if(!t)return null;
   const stats=t.phase==='baseline'?'初始名单':(t.phase==='correction'?'修订 · ':'')+t.changed+' 项变化';
@@ -30,6 +33,11 @@ function StatusLine({tracking:t}:{tracking?:ScreenStatus}) {
   </small>;
 }
 export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannelSaved}:Props) {
+  const [section,navigate]=useState<Section>('opportunities');
+  const [strategy,choose]=useState(0);
+  const [subscription,subscribe]=useState<SavedScreen>();
+  const [waitError,setWaitError]=useState('');
+  const [loaded,ready]=useState(false);
   const [template,setTemplate]=useState(templates[0]);
   const [spec,setSpec]=useState(template.spec);
   const [page,setPage]=useState(1);
@@ -46,6 +54,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const [busy,setBusy]=useState('');
   const [chosen,compare]=useState<Candidate[]>([]);
   const [detail,view]=useState<Candidate>();
+  const [opportunityRun,rememberRun]=useState<string>();
   const [dialog,show]=useState<'save'|'saved'|'history'|'compare'|'filters'|'subscription'|'advanced'|'draft'>();
   const [reload,refresh]=useState(0);
   const [prompt,remember]=useState('');
@@ -57,10 +66,19 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
   const update=useCallback((next:ScreenSpec)=>{setPage(1);setSpec(next);},[]);
   const loadSaved=useCallback(async(summary=false)=>{
     const version=++listVersion.current;
-    const rows=await api<SavedItem[]>(summary?'/screens?summary=1':'/screens');
-    if(version===listVersion.current)setSaved(rows);
+    const rows=await api<SavedItem[]>(summary?'/screens?summary=waiting':'/screens?summary=1');
+    if(version===listVersion.current){setSaved(rows);ready(true);setWaitError('');}
   },[]);
-  useEffect(()=>{track('discover');void loadSaved().catch(e=>setError(e.message));},[loadSaved]);
+  useEffect(()=>{track('discover');},[]);
+  const waitingSnapshot=section==='waiting'?catalog?.latest?.id:undefined;
+  const sync=useCallback(()=>{void loadSaved(section==='waiting').catch(e=>setWaitError(e.message));},[loadSaved,section]);
+  useEffect(()=>{
+    sync();
+    if(section!=='waiting')return;
+    const timer=setInterval(sync,60_000);
+    window.addEventListener('focus',sync);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',sync);};
+  },[sync,waitingSnapshot]);
   useEffect(()=>{
     let alive=true;
     const c=new AbortController();
@@ -71,10 +89,10 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     const timer=setInterval(status,60_000);
     return ()=>{alive=false;c.abort();clearInterval(timer);};
   },[reload]);
-  const effective=snapshot||catalog?.latest?.id;
+  const effective=(section==='waiting'?'':snapshot)||catalog?.latest?.id;
   const lastQuery=useRef('');
   useEffect(()=>{
-    if(!effective) return;
+    if(!effective||section!=='pro') return;
     const c=new AbortController();
     setLoading(true);setError('');
     const typing=lastQuery.current!==spec.query;
@@ -92,7 +110,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         });
     },typing?140:0);
     return ()=>{c.abort();clearTimeout(timer);};
-  },[spec,page,effective,reload]);
+  },[spec,page,effective,reload,section]);
   useEffect(()=>{
     if(!message)return;
     const timer=setTimeout(()=>say(''),3500);return ()=>clearTimeout(timer);
@@ -102,7 +120,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     setTemplate(t);setCurrent(undefined);update(structuredClone(t.spec));
   }
   function openScreen(s:SavedScreen) {
-    setCurrent(s);setName(s.name);update(s.spec);show(undefined);askDelete('');
+    navigate('pro');setCurrent(s);setName(s.name);update(s.spec);show(undefined);askDelete('');
   }
   async function save(replace:boolean) {
     if(busy||!name.trim())return;
@@ -148,23 +166,45 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
     setPage(page);
     heading.current?.scrollIntoView({block:'start',behavior:'instant'});
   }
-  const info=result?.info??catalog?.latest;
+  const info=catalog?.sessions.find(s=>s.id===effective)??catalog?.latest;
+  const delayed=!snapshot&&catalog?.status.phase==='error';
+  const findPlan=(plan:ScreenSpec)=>saved.find(s=>JSON.stringify(s.spec)===JSON.stringify(plan));
+  function manage(screen:SavedScreen){subscribe(screen);show('subscription');}
+  function start(label:string,plan:ScreenSpec){
+    manage(findPlan(plan)??{name:label,spec:plan,id:'',version:1,createdAt:'',updatedAt:''});
+  }
+  function switchSection(next:Section){
+    navigate(next);askDelete('');if(next==='waiting')selectSnapshot('');
+  }
+  const pending=saved.filter(s=>s.tracking?.active&&(s.tracking.blocked||s.tracking.changed&&!s.tracking.reviewed)).length;
+  const menu=[['opportunities','发现机会',Compass],['waiting','我的等待',Bell],['pro','专业筛选',SlidersHorizontal]] as const;
   const maxPage=Math.ceil((result?.total??0)/size);
   const filters=<Filters key={(current?.id??template.id)+':'+(current?.version??0)} spec={spec} change={update} advanced={()=>show('advanced')} reset={()=>useTemplate(templates[0])}/>;
   const title=current?.name??template.title;
   return <main className="discover">
     <header className="discover__top">
-      <div className="discover__heading"><h2><Compass size={24}/>发现 ETF</h2>
+      <nav aria-label="ETF 工作区" className="discovery-tabs">{menu.map(([key,text,Icon])=>
+        <button key={key} aria-pressed={section===key} onClick={()=>switchSection(key)}><Icon size={17}/>{text}
+          {key==='waiting'&&pending>0&&<em>{pending}</em>}</button>)}</nav>
+      {section!=='waiting'&&<div className="discover__heading">
         <button className="etf-date" onClick={()=>show('history')}><History size={14}/>{info?info.day+' 收盘':'准备数据'}{snapshot?' · 回看':''}</button>
-        <span>{info?'沪深 '+info.universe.toLocaleString()+' 只':'沪深股票 ETF'}</span>
-      </div>
-      <div className="discover__actions">
         <button className="button draft-entry" onClick={()=>show('draft')}><Sparkles size={16}/>一句话筛选</button>
+      </div>}
+        {section==='pro'&&<div className="discover__actions">
         <button className="button" onClick={()=>{setSaveError('');askDelete('');show('saved');void loadSaved(true).catch(e=>setSaveError(e.message));}}><Bookmark size={16}/>我的筛选{saved.length?' · '+saved.length:''}</button>
         <button className="button button--primary" onClick={()=>{setSaveError('');setName(current?.name??(spec.query||title));show('save');}}><Bookmark size={16}/>保存条件</button>
-      </div>
+      </div>}
     </header>
-    <div className="etf-presets" role="group" aria-label="选择筛选模板">
+    {section!=='pro'&&info&&(!info.complete||delayed)&&<button className="discovery-warning" onClick={()=>{show('history');}}>
+      <History size={15}/>{info.day} 收盘 · {info.complete?'最新行情暂未更新':(info.problems[0]||'数据未齐')+'，暂停判断新变化'} <ChevronRight size={14}/></button>}
+    {section==='opportunities'&&snapshot&&<button className="etf-caution" onClick={()=>selectSnapshot('')}>正在回看 · 返回最新收盘</button>}
+    {section!=='pro'&&waitError&&<button onClick={sync} className="etf-caution">{waitError} · 重试</button>}
+    {section==='waiting'&&(loaded?<Waiting items={saved} edit={openScreen} manage={manage} start={start} explore={()=>navigate('opportunities')}/>:<p>正在读取我的等待…</p>)}
+    {section==='opportunities'&&!effective&&<button className="button" onClick={()=>refresh(n=>n+1)}>{error||catalog?.status.note||'读取收盘数据…'} · 刷新</button>}
+    {effective&&<div hidden={section!=='opportunities'}><Opportunities snapshot={effective} controls={controls} study={(row,run)=>{rememberRun(run);view(row);}} start={start} tracked={p=>!!findPlan(p)?.tracking?.active}
+      active={section==='opportunities'} strategy={strategy} choose={choose} refine={plan=>{navigate('pro');useTemplate({id:'draft',title:'自定义筛选',signal:'',spec:plan});}}/></div>}
+    {section==='pro'&&<>
+    <div className="etf-presets"  role="group" aria-label="选择筛选模板">
       {templates.map((t,i)=>{const Icon=icons[i];return <button key={t.id} aria-pressed={!current&&template.id===t.id} title={t.signal} onClick={()=>useTemplate(t)}>
         <Icon size={17}/>{t.title}</button>;})}
     </div>
@@ -178,7 +218,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
           <button className="button etf-mobile-filter" onClick={()=>show('filters')}><SlidersHorizontal size={16}/>筛选</button>
         </div>
         {current && <div className="etf-active-screen"><span><Check size={15}/>{changed?'编辑中':'已保存'} · v{current.version}</span>
-          <button className="etf-link" disabled={changed} title={changed?'请先保存修改':'查看变化或设置订阅'} onClick={()=>show('subscription')}><Bell size={15}/>变化与订阅</button><button type="button" onClick={async()=>{
+          <button className="etf-link" disabled={changed} title={changed?'请先保存修改':'查看变化或设置订阅'} onClick={()=>manage(current)}><Bell size={15}/>变化与订阅</button><button type="button" onClick={async()=>{
           try{setVersions(await api<SavedScreen[]>('/screens/'+current.id+'/versions'));show('saved');}catch(e){say((e as Error).message);}
         }}>历史条件</button></div>}
         {info && !info.complete && <button className="etf-caution" onClick={()=>show('history')}>已覆盖 {Math.round(info.coverage*1000)/10}% 收盘价 · {info.problems[0]||'部分数据补齐中'}，暂缓变化通知 <ChevronRight size={14}/></button>}
@@ -201,19 +241,21 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
         {result && maxPage>1 && <footer className="etf-pagination"><button className="button" disabled={page<=1||loading} onClick={()=>changePage(page-1)}><ChevronLeft size={16}/>上一页</button><span>{page} / {maxPage}</span><button className="button" disabled={page>=maxPage||loading} onClick={()=>changePage(page+1)}>下一页<ChevronRight size={16}/></button></footer>}
       </section>
     </div>
-    {!!chosen.length && <div className="etf-tray">{chosen.map(r=><button key={r.code} onClick={()=>toggleCompare(r)}>{r.name}<X size={13}/></button>)}
+    </>}
+    {section!=='waiting'&&!!chosen.length && <div className="etf-tray">{chosen.map(r=><button key={r.code} onClick={()=>toggleCompare(r)}>{r.name}<X size={13}/></button>)}
       <button className="button button--primary" disabled={chosen.length<2} onClick={()=>show('compare')}><Scale size={15}/>{chosen.length<2?'再选一只':'开始对比 · '+chosen.length}</button></div>}
     {dialog==='draft' && <Natural enabled={dashboard.settings.ai.enabled} snapshot={effective} initial={prompt} remember={remember}
-      close={()=>show(undefined)} apply={s=>{useTemplate({id:'draft',title:'自定义筛选',signal:describe(s.where,s),spec:s});show(undefined);}}/>}
+      close={()=>show(undefined)} apply={s=>{navigate('pro');useTemplate({id:'draft',title:'自定义筛选',signal:describe(s.where,s),spec:s});show(undefined);}}/>}
     {dialog==='advanced' && <Advanced spec={spec} snapshot={effective} saved={saved} close={()=>show(undefined)} apply={next=>{update(next);show(undefined);}}/>}
-    {dialog==='subscription' && current && <SubscriptionDialog screen={current} dashboard={dashboard} onChannels={onChannels} onChannelSaved={onChannelSaved}
-      close={()=>show(undefined)} done={s=>{show(undefined);say(s);}}/>}
+    {dialog==='subscription' && subscription && <SubscriptionDialog screen={subscription} dashboard={dashboard} onChannels={onChannels} onChannelSaved={onChannelSaved}
+      close={()=>{show(undefined);sync();}} done={s=>{show(undefined);say(s);if(section==='opportunities')switchSection('waiting');else sync();}}/>}
     {dialog==='compare' && <CompareDetail controls={controls} close={()=>show(undefined)}/>}
-    {detail && result && <ProductDetail initial={detail} snapshot={result.info.id} controls={controls} run={result.runId} close={()=>view(undefined)}/>}
+    {detail && effective && <ProductDetail initial={detail} snapshot={effective} controls={controls} run={section==='pro'?result?.runId:opportunityRun} close={()=>view(undefined)}/>}
     {dialog==='filters' && <Modal title="筛选" onClose={()=>show(undefined)} className="modal--filter">{filters}<button className="button button--primary" onClick={()=>show(undefined)}>查看 {result?.total??''} 项结果</button></Modal>}
     {dialog==='history' && <Modal title="收盘快照" subtitle="按当时已经计算并发布的数据重新筛选" onClose={()=>show(undefined)} variant="center">
+      {delayed&&<p>{catalog?.status.note}</p>}
       {info && <p>{info.adjusted} 只具有可比价格 · {info.mapped} 只已知跟踪指数名称 · {info.relative??'—'} 只可与指数比较近 60 日表现。{info.problems.join('，')}</p>}
-      <div className="etf-list">{catalog?.sessions.map((s,i)=><button key={s.id} onClick={()=>{selectSnapshot(i===0?'':s.id);setPage(1);show(undefined);}}>
+      <div className="etf-list">{catalog?.sessions.map((s,i)=><button key={s.id} onClick={()=>{if(section==='waiting')navigate('opportunities');selectSnapshot(i===0?'':s.id);setPage(1);show(undefined);}}>
         <b>{s.day} · v{s.revision} {i===0?'最新':''}</b><small>{dateTime(s.publishedAt)} 发布 · {s.complete?'已核对':'部分覆盖'}</small></button>)}</div>
     </Modal>}
     {dialog==='save' && <Modal title="保存筛选条件" variant="center" onClose={()=>show(undefined)}>
@@ -228,7 +270,7 @@ export default function Discovery({dashboard,onAdded,onOpen,onChannels,onChannel
           if(versions.length && current){update(s.spec);setVersions([]);show(undefined);}
           else openScreen(s);
         }}><b>{s.name} · v{s.version}</b><span>{describe(s.spec.where,s.spec)}</span>{!versions.length&&<StatusLine tracking={s.tracking}/>}</button>
-          {!versions.length && <button className="etf-link" onClick={()=>{openScreen(s);show('subscription');}}><Bell size={15}/>{s.tracking?.active?'查看变化':'订阅'}</button>}
+          {!versions.length && <button className="etf-link" onClick={()=>{openScreen(s);manage(s);}}><Bell size={15}/>{s.tracking?.active?'查看变化':'订阅'}</button>}
           {!versions.length && <button className="etf-link" onClick={()=>void remove(s)}>{confirmDelete===s.id?'确认删除并停订':'删除'}</button>}</div>)}</div>
     </Modal>}
     {message && <div className="etf-toast" role="status">{message}</div>}
