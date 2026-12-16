@@ -98,7 +98,7 @@ try {
         await find('.empty-board-actions').waitFor();
         await screen('empty');
         await page.getByRole('link',{name:'从 ETF 发现开始'}).click();
-        await find('.etf-card').first().waitFor();
+        await find('.opps-fund').first().waitFor();
         assert.equal(store.list('positions').length,0);
         await find('.etf-watch').first().click();
         await find('.etf-watch[data-active=true]').first().waitFor();
@@ -197,10 +197,74 @@ try {
           await find('.span-summary').waitFor();await exitDialog();
         }
       }
+      if(width===1280)await page.route('**/discovery/catalog',async route=>{
+        const response=await route.fetch();
+        const data=await response.json();
+        for(const item of [data.latest,...data.sessions.filter(s=>s.id===data.latest.id)]){
+          item.complete=false;item.problems=['等待两市最新目录'];
+        }
+        await route.fulfill({response,json:data});
+      });
       await page.getByRole('link',{name:'ETF 发现'}).click();
-      await find('.etf-card').first().waitFor();
+      if(width===1280)await find('.discovery-warning').filter({hasText:'暂停判断新变化'}).waitFor();
+      await find('.opps-fund').first().waitFor();
       await page.waitForLoadState('networkidle');
       await screen('discover');
+      if(width===1440||width===390||width===320) {
+        await btn('我的等待').click();
+        await find('.waiting-intro').waitFor();
+        await screen('waiting-empty');
+        await btn('发现机会').click();
+        await find('.wait-one').first().click();
+        await btn('开始记录').waitFor();
+        await screen('start');
+        await btn('有变化时').click();
+        await btn('管理发件渠道').waitFor();
+        await exitDialog();
+        assert.equal(store.list('screens').length,0);
+        await find('.wait-one').first().click();
+        await btn('开始记录').click();
+        await find('.wait-checks>div[data-met]').first().waitFor();
+        assert.equal(store.list('screens').length,1);
+        assert.match(store.list('screens')[0].spec.query,/^\d{6}$/);
+        await screen('waiting');
+        await btn('发现机会').click();
+        await btn('查看等待').first().waitFor();
+        await btn('查看等待').first().click();
+        await btn('停订').waitFor();
+        await exitDialog();
+        assert.equal(store.list('screens').length,1);
+        for(const i of [1,2]){
+          await find('.opps-paths button').nth(i).click();
+          await find('.opps-fund').first().waitFor();
+          await btn('跟踪这组条件').click();
+          await btn('开始记录').click();
+          await find('.waiting-card').nth(i).waitFor();
+          if(i===2)await screen('plans');
+          await btn('发现机会').click();
+          await btn('管理跟踪').waitFor();
+        }
+        assert.equal(store.list('screenSubscriptions').length,3);
+        await find('.opps-paths button').first().click();
+        await page.getByLabel('搜索方向或产品').fill('光伏');
+        await find('.dir-item').filter({hasText:'光伏'}).first().click();
+        await btn('低费率优先').waitFor();
+        await btn('低费率优先').click();
+        await screen('solar');
+        assert.ok(await find('.opps-more').isVisible());
+        await find('.opps-more').click();
+        assert.ok(await find('.opps-main').count()>3);
+        await find('.opps-main').first().click();
+        await find('.modal--fund .fund-reasons').waitFor();
+        await find('.modal--fund .market-chart__svg').waitFor();
+        await exitDialog();
+        for(const col of ['screenChanges','screenSubscriptions','screenState','screenVersions','screens'])
+          for(const item of store.list(col))store.remove(col,item.id);
+        await page.reload({waitUntil:'networkidle'});
+      }
+      await btn('专业筛选').click();
+      await find('.etf-card').first().waitFor();
+      await screen('professional');
       if(width===1440||width===390||width===320) {
         await btn('一句话筛选').click();
         await page.getByText(examples[1],{exact:true}).click();
@@ -298,14 +362,15 @@ try {
         page.on('request',r=>requested.push(new URL(r.url())));
         // A background app polls even when the cards are ready. Test first
         // usable results and redundant requests, independent of downloads.
-        const preview=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/discovery/preview')&&r.ok());
+        const preview=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/discovery/opportunities')&&r.ok());
         await page.reload({waitUntil:'domcontentloaded'});
         await preview;
-        await page.waitForFunction(()=>document.querySelectorAll('.etf-card').length===12 && document.title.startsWith('发现 ETF'));
+        await page.waitForFunction(()=>document.querySelectorAll('.opps-fund').length>0 && document.title.startsWith('发现 ETF'));
         const calls=requested.filter(u=>u.pathname.includes('/api/v1/'));
-        const previews=calls.filter(u=>u.pathname.endsWith('/discovery/preview'));
+        const previews=calls.filter(u=>u.pathname.endsWith('/discovery/opportunities'));
         console.log('direct-discovery',JSON.stringify({readyMs:await page.evaluate(()=>Math.round(performance.now())),requests:calls.length,previews:previews.length}));
         assert.equal(previews.length,1);
+        assert.ok(!calls.some(u=>u.pathname.endsWith('/discovery/preview')));
         assert.equal(calls.filter(u=>u.pathname.endsWith('/dashboard')).length,1);
         assert.ok(calls.length<=8,'Unexpected repeated discovery requests');
         assert.equal(requested.some(u=>u.searchParams.has('initialChart') || /\/positions\/[^/]+\/bars/.test(u.pathname)),false);
