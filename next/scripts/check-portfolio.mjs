@@ -42,6 +42,8 @@ try {
       const set=res.setHeader.bind(res);
       res.setHeader=(name,value)=>set(name,name.toLowerCase()==='set-cookie'?
         [value].flat().map(s=>s.replace('Path=/api','Path=/finance/api')):value);
+      // Exercise the disabled file picker while the phone waits for its catalogue.
+      if(width===320 && req.path.endsWith('/imports/catalogue'))return void setTimeout(next,350);
       next();
     },service.app);
     const server=app.listen(0,'127.0.0.1');
@@ -101,7 +103,8 @@ try {
       await locate('.ph-total').filter({hasText:'450.00'}).waitFor();
       await locate('.ph-import').click();
       await page.getByRole('button',{name:/批量录入/}).click();
-      await locate('input[type=file]').setInputFiles({name:'sample.csv',mimeType:'text/csv',
+      const [picker]=await Promise.all([page.waitForEvent('filechooser'),locate('.hi-file').click()]);
+      await picker.setFiles({name:'sample.csv',mimeType:'text/csv',
         buffer:Buffer.from('基金代码,持有金额,持有收益\n000101,550,15\n000103,75,-3\n')});
       await button('确认追踪 1 笔').waitFor();
       assert.equal(writes.length,2);
