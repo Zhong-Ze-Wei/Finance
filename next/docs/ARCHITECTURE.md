@@ -1,5 +1,9 @@
 # 总体架构
 
+## 个人持仓
+
+[持仓首页](../web/PortfolioHome.tsx)按原币汇总当前工作区的场内持仓和人民币场外基金。[净值服务](../server/fund-nav.ts)只共享公开行情，后台按工作区更新。[录入服务](../server/holding-import.ts)在同一事务内检查版本、追加或更新余额。估算范围、数据隔离和验收命令见[持仓首页与场外基金估值](adr/0023-portfolio-home.md)。
+
 ## ETF 发现与看盘
 
 [市场任务](../server/discovery/background.ts)维护独立的公开行情库。鉴权后的工作区共享日线和冻结的特征快照。个人筛选、订阅、通知、复核和统计仍从当前工作区读取。[同一个筛选器](../server/discovery/screener.ts)服务界面、API、条件预览和定时比较。收盘任务可以单独关闭，价格监控继续按个人设置轮询。
