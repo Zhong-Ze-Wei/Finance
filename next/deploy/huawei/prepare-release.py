@@ -16,7 +16,8 @@ OPS = Path(__file__).resolve().parent
 ROOT = OPS.parent.parent
 SEAL = OPS / 'seal-release.py'
 PAYLOAD = ['package.json', 'package-lock.json', 'server', 'scripts', 'shared', 'web', 'THIRD_PARTY_NOTICES.md']
-BUILD = ['index.html', 'vite.config.ts', 'public']
+# Vite reads the JSX transform from tsconfig even when tsc is run separately.
+BUILD = ['index.html', 'vite.config.ts', 'tsconfig.json', 'public']
 RELEASE = ('release.tar.gz', 'market.sqlite')
 SENSITIVE = re.compile(rb'(?:-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|QC-[0-9a-fA-F]{24,}|tvly-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{25,})')
 
