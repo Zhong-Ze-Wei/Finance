@@ -1,4 +1,5 @@
 import { Worker,parentPort,workerData } from 'node:worker_threads';
+import { getDefaultAutoSelectFamilyAttemptTimeout,setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { MarketBook } from './book.ts';
 import { refreshBook,slotAt } from './update.ts';
 import { applyYears,type CalendarYear } from './calendar.ts';
@@ -7,6 +8,9 @@ import { applyYears,type CalendarYear } from './calendar.ts';
 // the small shared service host. These are V8 heap limits, not an RSS cap.
 export const marketWorkerLimits={maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:12};
 if(parentPort && workerData?.job==='market-close') {
+  // Some exchange hosts advertise both families even when only one can
+  // connect from the service host. Keep the change local to this worker.
+  setDefaultAutoSelectFamilyAttemptTimeout(Math.max(2500,getDefaultAutoSelectFamilyAttemptTimeout()));
   const book=new MarketBook(workerData.file);
   const controller=new AbortController();
   parentPort.once('message',()=>controller.abort());

@@ -1,4 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Bar } from '../../shared/contracts.ts';
 import { dayMs, mainlandTime } from '../../shared/mainland-session.ts';
 import { parseFundActions } from '../strategy-fund-actions.ts';
@@ -64,6 +65,36 @@ export async function readPublicData(url: string, referer: string, o: MarketLoad
   } finally { reader.releaseLock(); }
   return Buffer.concat(chunks);
 }
+
+// The four directory downloads gate the entire closing snapshot. A brief
+// transport failure may be retried once within the original request budget.
+// Do not retry HTTP responses, invalid data or individual security fetches.
+const interrupted=new Set(['ETIMEDOUT','ECONNRESET','EAI_AGAIN','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET']);
+const unreachable=new Set(['ENETUNREACH','EHOSTUNREACH','EADDRNOTAVAIL','ECONNREFUSED']);
+function transportInterrupted(cause:unknown) {
+  // A dual-stack AggregateError copies only the first address's code. A
+  // missing route can precede the actual timeout on the other family.
+  const errors:unknown[]=cause instanceof AggregateError?cause.errors:[cause];
+  const codes=errors.map(e=>e && typeof e==='object' && 'code' in e?String(e.code):'');
+  return codes.some(code=>interrupted.has(code)) &&
+    codes.every(code=>interrupted.has(code)||unreachable.has(code));
+}
+async function readDirectory(url:string,referer:string,o:MarketLoadOptions,maxBytes?:number) {
+  const deadline=AbortSignal.timeout(15_000);
+  const signal=o.signal ? AbortSignal.any([o.signal,deadline]) : deadline;
+  const source=referer===sseSite?'上交所':referer===szseSite?'深交所':'基金分类';
+  for(let attempt=0;;attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await readPublicData(url,referer,{...o,signal},maxBytes);
+    } catch(error) {
+      signal.throwIfAborted();
+      if(!(error instanceof Error) || !transportInterrupted(error.cause))throw error;
+      if(attempt)throw new Error(source+'目录连接中断，等待下次核对',{cause:error});
+      await delay(750,undefined,{signal});
+    }
+  }
+}
 const numberOf = (s: string) => Number(String(s).replaceAll(',','').trim());
 const positive = (x: number) => Number.isFinite(x) && x > 0;
 export function goodDay(row: Daily) {
@@ -114,7 +145,7 @@ export function parseFundList(s: string) {
   return map;
 }
 export async function loadFundList(o: MarketLoadOptions = {}) {
-  const map = parseFundList((await readPublicData(fundSite + 'js/fundcode_search.js',fundSite,o,9_000_000)).toString());
+  const map = parseFundList((await readDirectory(fundSite + 'js/fundcode_search.js',fundSite,o,9_000_000)).toString());
   if (map.size < 900) throw new Error('基金类别目录不全');
   return map;
 }
@@ -133,7 +164,7 @@ export async function loadShanghai(day:string,o:MarketLoadOptions = {}) {
   if (!validDay(day)) throw new Error('目录日期无效');
   const url = 'https://query.sse.com.cn/commonQuery.do?isPagination=true&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=' +
     day + '&pageHelp.pageSize=2000&pageHelp.pageNo=1';
-  return parseShanghai((await readPublicData(url,sseSite,o)).toString(),day);
+  return parseShanghai((await readDirectory(url,sseSite,o)).toString(),day);
 }
 
 // The exchange publishes inline strings. Extract only the bounded first worksheet
@@ -171,9 +202,9 @@ export function parseShenzhen(file: Buffer, day: string): Listing[] {
 }
 export async function loadShenzhen(o:MarketLoadOptions = {}) {
   const prefix = szseSite+'api/report/ShowReport';
-  const check = JSON.parse((await readPublicData(prefix+'/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&PAGENO=1',szseSite,o)).toString())[0];
+  const check = JSON.parse((await readDirectory(prefix+'/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&PAGENO=1',szseSite,o)).toString())[0];
   if (check.metadata.tabkey !== 'tab1' || !validDay(check.metadata.subname)) throw new Error('深市目录缺少日期');
-  const list = parseShenzhen(await readPublicData(prefix+'?SHOWTYPE=xlsx&CATALOGID=1945&TABKEY=tab1',szseSite,o),check.metadata.subname);
+  const list = parseShenzhen(await readDirectory(prefix+'?SHOWTYPE=xlsx&CATALOGID=1945&TABKEY=tab1',szseSite,o),check.metadata.subname);
   if (list.length!==+check.metadata.recordcount || !check.data.every((r:{sys_key:string},i:number)=>r.sys_key.includes(list[i].code))) throw new Error('深交所两份目录不一致');
   return list;
 }
@@ -181,7 +212,10 @@ export function eligible(name: string, category: string, benchmark = '') {
   return category === '指数型-股票' && !/主动|增强|跨境|海外|国际市场|沪港|深港|港股|香港|恒生|港通|粤港澳|美国|纳斯达克|纳指|标普500|日经|全球|沪深港|亚太|^H股|QDII|中韩|AH股|沪深京港/i.test(name+' '+benchmark);
 }
 export async function loadUniverse(day: string,o: MarketLoadOptions = {}) {
-  const [sh,sz,types] = await Promise.all([loadShanghai(day,o),loadShenzhen(o),loadFundList(o)]);
+  const stop=new AbortController();
+  const opts={...o,signal:o.signal?AbortSignal.any([stop.signal,o.signal]):stop.signal};
+  const [sh,sz,types] = await Promise.all([loadShanghai(day,opts),loadShenzhen(opts),loadFundList(opts)])
+    .finally(()=>stop.abort());
   if (sh.length<500 || sz.length<400 || new Set([...sh,...sz].map(x=>x.code)).size!==sh.length+sz.length) throw new Error('沪深目录不完整或重复');
   if (sz[0].shareDay!==day) throw new Error('沪深目录日期不同步');
   const funds = [...sh,...sz].flatMap(f=>{

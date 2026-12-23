@@ -10,7 +10,7 @@ import {MarketBook} from './discovery/book.ts';
 import {Store} from './store.ts';
 import {createApplication} from './app.ts';
 import {createDeliveryService} from './notifications.ts';
-import {parseHistory,parseCloses,parseShanghai} from './discovery/sources.ts';
+import {parseHistory,parseCloses,parseShanghai,loadShanghai,loadUniverse,loadHistory,DataError} from './discovery/sources.ts';
 import {parseSecondary} from './discovery/secondary.ts';
 import {priceFactors,aligned,benchmarkId,matchesListing} from './discovery/factors.ts';
 import {mergeHistory,slotAt,provisionalDirectory,afterReviewTime} from './discovery/update.ts';
@@ -65,6 +65,72 @@ test('历史数据拒绝串码、长度错误和未来数据，份额换算与�
   const newTail={...history,rows:history.rows.slice(-1)};
   assert.equal(mergeHistory(history,newTail).rows.length,2);
   assert.equal(mergeHistory(history,newTail,true).rows.length,1);
+});
+test('目录断线仅重试一次，成功后仍须核对交易日',async()=>{
+  const failure=new TypeError('fetch failed',{cause:Object.assign(new Error(),{code:'ETIMEDOUT'})});
+  const result=(date:string)=>new Response(JSON.stringify({pageHelp:{total:1,data:[
+    {SEC_CODE:'510300',SEC_NAME:'测试',STAT_DATE:date,TOT_VOL:'120'}
+  ]}}));
+  let attempts=0;
+  const rows=await loadShanghai(day(7),{fetchImpl:async()=>{
+    if(!attempts++)throw failure;
+    return result(day(7));
+  }});
+  assert.equal(attempts,2);
+  assert.equal(rows[0].shares,1_200_000);
+  attempts=0;
+  await assert.rejects(loadShanghai(day(7),{fetchImpl:async()=>{attempts++;throw failure;}}),/上交所目录连接中断/);
+  assert.equal(attempts,2);
+  attempts=0;
+  await assert.rejects(loadShanghai(day(7),{fetchImpl:async()=>{attempts++;return result(day(8));}}),/日期|交易日/);
+  assert.equal(attempts,1);
+});
+test('双栈连接检查各地址的失败原因，证书错误、未知原因或只有连接拒绝时不重试',async()=>{
+  for(const [codes,expected] of [
+    [['ENETUNREACH','ETIMEDOUT','EHOSTUNREACH'],2],
+    [['ECONNREFUSED','ENETUNREACH'],1],
+    [['ETIMEDOUT','CERT_HAS_EXPIRED'],1],
+    [['ECONNRESET','OTHER'],1],
+  ] as const) {
+    const cause=Object.assign(new AggregateError(codes.map(code=>({code}))),{code:codes[0]});
+    let attempts=0;
+    await assert.rejects(loadShanghai(day(7),{fetchImpl:async()=>{
+      attempts++;
+      throw new TypeError('fetch failed',{cause});
+    }}),expected===2?/上交所目录连接中断/:/fetch failed/);
+    assert.equal(attempts,expected);
+  }
+});
+test('目录遇到限流、禁止访问、证书错误或主动中止时立即停止，行情逐条采集不增发请求',async()=>{
+  for(const status of [429,403,500]) {
+    let calls=0;
+    await assert.rejects(loadShanghai(day(7),{fetchImpl:async()=>{calls++;return new Response('',{status});}}),
+      (e:unknown)=>e instanceof DataError&&e.status===status);
+    assert.equal(calls,1);
+  }
+  let calls=0;
+  const fail=async()=>{calls++;throw new TypeError('lost',{cause:{code:'ECONNRESET'}});};
+  await assert.rejects(loadHistory('sh000001',{fetchImpl:fail}),/lost/);
+  assert.equal(calls,1);
+  const controller=new AbortController();
+  const task=loadShanghai(day(7),{fetchImpl:fail,signal:controller.signal});
+  setImmediate(()=>controller.abort());
+  await assert.rejects(task,{name:'AbortError'});
+  assert.equal(calls,2);
+  await assert.rejects(loadShanghai(day(7),{fetchImpl:async()=>{
+    calls++;throw new TypeError('certificate',{cause:{code:'CERT_HAS_EXPIRED'}});
+  }}),/certificate/);
+  assert.equal(calls,3);
+});
+test('一个来源拒绝后中止另外两份目录的下载和等待重试',async()=>{
+  const others:AbortSignal[]=[];
+  await assert.rejects(loadUniverse(day(7),{fetchImpl:async(url,init)=>{
+    if(String(url).includes('query.sse.com.cn'))return new Response('',{status:403});
+    others.push(init!.signal!);
+    throw new TypeError('lost',{cause:{code:'ETIMEDOUT'}});
+  }}),e=>e instanceof DataError&&e.status===403);
+  assert.equal(others.length,2);
+  assert(others.every(signal=>signal.aborted));
 });
 test('晚到的目录只能沿用相邻交易日名单，份额与已发布的原始目录不能被覆盖',()=>{
   const b=new MarketBook();
