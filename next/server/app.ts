@@ -16,7 +16,9 @@ import type { AppSettings, Bar, Channel, ChannelTestRecord, Delivery, EventRecor
 import { AppError, createPosition, getSettings, positionMetadata, saveSettings, textField, validateRule, validateRuleForPosition, reconcileRuleState, rearmRuleState } from './domain.ts';
 import { Store } from './store.ts';
 import { AIPING_BASE, createAiClient, isAiping, runtimeAiSettings } from './ai.ts';
-import { fetchBars, fetchOlderCryptoDaily, searchInstruments, validateInstrument } from './market.ts';
+import { fundService } from './fund-nav.ts';
+import { importBalances } from './holding-import.ts';
+import { CATALOGUE, fetchBars, fetchOlderCryptoDaily, searchInstruments, validateInstrument } from './market.ts';
 import { createNewsService } from './news.ts';
 import { newsArchivePage } from './news-archive.ts';
 import { assetNewsArticle, assetNewsBrief, assetNewsPriceContext } from './news-brief.ts';
@@ -142,6 +144,7 @@ export function createApplication(options: Options) {
   }
   const publicApiPath = `${publicBasePath(options.publicBasePath)}/api/v1`;
   const now = options.now ?? (() => new Date());
+  const funds = fundService(store,now,options.fetchImpl);
   const companyResearch = options.dataDir ? createCompanyResearch(options.dataDir, now) : undefined;
   const token = options.token ?? '';
   const alertApiToken = options.alertApiToken ?? '';
@@ -393,7 +396,7 @@ export function createApplication(options: Options) {
       }
       return [[channel.id, test] as const];
     }));
-    await sendWorkspaceJson(req,res,{ positions, previewDay:options.previewDay, uiObservation:uiEnabled(store), authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
+    await sendWorkspaceJson(req,res,{ positions, movement:movementPreferences(), fundHoldings:funds.views(), previewDay:options.previewDay, uiObservation:uiEnabled(store), authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
   }));
   app.get('/api/v1/board', (_req, res) => res.json(getBoard(store)));
   app.get('/api/v1/research/companies/:symbol', tracked(async (req, res) => {
@@ -462,6 +465,54 @@ export function createApplication(options: Options) {
     const result = await searchInstruments(req.body.query, { ai, webAi: searchAi, fetchImpl: options.fetchImpl, now, savedInstruments: store.list<Instrument>('instruments') });
     res.json(result);
   }));
+  function movementPreferences() {
+    const pref=store.get<{threshold:number;version:number}>('prefs','portfolio-movement');
+    return {threshold:pref?.threshold??2,version:pref?.version??0};
+  }
+  app.patch('/api/v1/portfolio/movement',(req,res)=>{
+    const threshold=req.body?.threshold;
+    if(![0,1,2,3,5,10].includes(threshold))throw new AppError('请选择有效的波动提醒幅度。');
+    const saved=store.transaction(()=>{
+      const before=movementPreferences();
+      checkVersion(req.body?.version,before.version);
+      const next={threshold,version:before.version+1};
+      store.put('prefs',{id:'portfolio-movement',...next});
+      return next;
+    });
+    res.json(saved);
+  });
+  app.get('/api/v1/imports/catalogue', tracked(async(req,res)=>{
+    const securities=[...CATALOGUE,...(market?.snapshot()?.rows??[]).map(watchInstrument)];
+    const directory=await funds.directory().catch(()=>null);
+    await sendWorkspaceJson(req,res,{securities,funds:directory});
+  }));
+  app.post('/api/v1/imports/nav',tracked(async(req,res)=>{
+    res.json(await funds.preview(req.body?.codes));
+  }));
+  app.post('/api/v1/imports/nav-day',tracked(async(req,res)=>{
+    res.json(await funds.onDay(req.body?.code,req.body?.day));
+  }));
+  app.post('/api/v1/imports/balances',tracked(async(req,res)=>{
+    if(getSettings(store).demoMode)throw new AppError('演示模式无法导入持仓。',409);
+    const receipt=await importBalances(store,funds,req.body,now,updateRuleState,()=>!getSettings(store).demoMode && (options.canDeliver?.()??true));
+    res.status(201).json(receipt);
+  }));
+  app.delete('/api/v1/fund-holdings/:id',(req,res)=>{
+    const id=String(req.params.id);
+    store.transaction(()=>{
+      const row=store.get<import('../shared/fund.ts').FundBalance>('fundHoldings',id);
+      if(!row)throw new AppError('要移除的基金不存在。',404);
+      checkVersion(req.query.version,row.version);
+      store.remove('fundHoldings',id);
+      if(!store.list<{code:string}>('fundHoldings').some(item=>item.code===row.code))store.remove('fundNav',row.code);
+      else {
+        const series=store.get<import('../shared/fund.ts').NavSeries>('fundNav',row.code);
+        if(series?.revisedBalances?.includes(id))
+          store.put('fundNav',{...series,revisedBalances:series.revisedBalances.filter(key=>key!==id)});
+      }
+    });
+    res.json({ok:true});
+  });
   app.get('/api/v1/positions', (_req, res) => res.json({ positions: engine.getViews() }));
   app.post('/api/v1/positions', (req, res) => {
     if (store.list('positions').length >= 100) throw new AppError('轻量版最多管理 100 个持仓');
@@ -1043,7 +1094,7 @@ export function createApplication(options: Options) {
   app.post('/api/v1/imports/legacy', (req, res) => res.json(importLegacy(store, req.body)));
   app.get('/api/v1/export', (_req, res) => {
     res.attachment(`holdings-observer-${now().toISOString().slice(0, 10)}.json`);
-    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), screens:store.list('screens'), screenVersions:store.list('screenVersions'), screenSubscriptions:store.list('screenSubscriptions'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
+    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), fundHoldings:store.list('fundHoldings'), movement:movementPreferences(), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), screens:store.list('screens'), screenVersions:store.list('screenVersions'), screenSubscriptions:store.list('screenSubscriptions'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
   });
   app.get('/api/v1/openapi.json', (_req, res) => res.json({
     openapi: '3.1.0',
@@ -1122,9 +1173,9 @@ export function createApplication(options: Options) {
     app.use(express.static(staticDir, { index: 'index.html', setHeaders(res, file) {
       for (const [name, value] of Object.entries(assetHeaders)) res.setHeader(name, value);
       if (/[\\/]assets[\\/][\w.-]+-[\w-]{8}\.(?:js|css)$/.test(file)) res.setHeader('Cache-Control', assetCache);
-      if (/[\\/](?:index\.html|finance-shell\.js)$/.test(file)) res.setHeader('Cache-Control', 'no-store');
+      if (/[\\/](?:index\.html|manifest\.webmanifest|finance-shell\.js)$/.test(file)) res.setHeader('Cache-Control', 'no-store');
     } }));
-    app.use(['/assets', '/finance-shell.js'], (_req, res) => res.sendStatus(404));
+    app.use(['/assets', '/manifest.webmanifest', '/finance-shell.js'], (_req, res) => res.sendStatus(404));
     app.get('/{*path}', (_req, res) => res.set('Cache-Control', 'no-store').sendFile(resolve(staticDir, 'index.html')));
   }
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
@@ -1132,5 +1183,5 @@ export function createApplication(options: Options) {
     res.status(failure.status).json({ error: failure.message, code: failure.code });
   });
   const waitForRequests = async () => {await Promise.allSettled(pendingRequests);flushObservation(store,+now(),true);};
-  return { app, engine, news, market, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
+  return { app, engine, news, market, funds, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
 }

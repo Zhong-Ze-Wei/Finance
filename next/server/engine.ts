@@ -22,8 +22,9 @@ export function demoBars(instrument: Instrument): Bar[] {
   });
 }
 export function seedDemo(store: Store, now = new Date()) {
-  if (store.list('positions').length) throw new AppError('只能在空持仓库中创建演示数据', 409);
   store.transaction(() => {
+    if (store.list('positions').length || store.list('fundHoldings',{limit:1}).length)
+      throw new AppError('只能在空持仓库中创建演示数据', 409);
     const settings = getSettings(store); settings.demoMode = true; settings.news.enabled = true; settings.news.autoAnalyze = false; saveSettings(store, settings);
     const channel: Channel = { id: 'demo:email', name: '演示邮件 · 本地预览', kind: 'email', enabled: true, version: 1, config: { preview: true, from: 'observer@localhost', to: 'preview@localhost' } };
     store.put('channels', channel);

@@ -69,6 +69,10 @@ test('real HTTP gateway isolates data, preferences, credentials, requests and de
     stores.set(id,store);
     const app=createApplication({store,memberId:id,now,canDeliver:()=>registry.active(id),
       fetchImpl:async (url,init)=>{
+        if(String(url).endsWith('/js/fundcode_search.js'))return new Response('var r = [["000111","","测试混合A","混合"]];');
+        if(String(url).includes('/f10/lsjz?fundCode=000111&'))return Response.json({
+          ErrCode:0,Data:{LSJZList:[{FSRQ:'2026-11-18',DWJZ:'1.5000',JZZZL:'1.00'}]},
+        });
         assert.equal(url,'https://api.emailjs.com/api/v1.0/email/send');
         outbound.push(JSON.parse(String(init?.body)).template_params.to_email);
         return new Response('OK');
@@ -123,6 +127,24 @@ test('real HTTP gateway isolates data, preferences, credentials, requests and de
     assert.equal((await get('/dashboard',bob.headers)).data.viewer.theme,null);
     assert.equal((await get('/dashboard',auth)).data.viewer.theme,null);
     assert.equal((await get('/dashboard',alice.headers)).data.viewer.theme,'paper');
+    assert.equal((await send('/portfolio/movement',{threshold:3,version:0},alice.headers,'PATCH')).status,200);
+    assert.equal((await get('/dashboard',alice.headers)).data.movement.threshold,3);
+    assert.equal((await get('/dashboard',bob.headers)).data.movement.threshold,2);
+    assert.equal((await send('/portfolio/movement',{threshold:2,version:0},alice.headers,'PATCH')).status,409);
+    assert.equal((await send('/portfolio/movement',{threshold:-2,version:1},alice.headers,'PATCH')).status,400);
+    const batch={account:'测试组合',rows:[{kind:'fund',code:'000111',input:'amount',value:'300.00',costType:'profit',cost:'-6',day:'2026-11-18',nav:'1.5000'}]};
+    const receipt=await send('/imports/balances',batch,alice.headers);
+    assert.equal(receipt.status,201);
+    const fund=(await get('/dashboard',alice.headers)).data.fundHoldings[0];
+    assert.deepEqual([fund.units,fund.totalCost,fund.profit],['200','306','-6']);
+    assert.equal((await send('/imports/balances',batch,alice.headers)).status,409);
+    assert.equal((await send('/imports/balances',batch,{...bob.headers,[workspaceHeader]:alice.headers[workspaceHeader]})).status,409);
+    assert.deepEqual((await get('/dashboard',bob.headers)).data.fundHoldings,[]);
+    assert.deepEqual((await get('/dashboard',ownerCookie)).data.fundHoldings,[]);
+    assert.deepEqual((await get('/export',bob.headers)).data.fundHoldings,[]);
+    assert.equal((await send('/fund-holdings/'+fund.id+'?version=1',{},bob.headers,'DELETE')).status,404);
+    assert.equal((await send('/fund-holdings/'+fund.id+'?version=9',{},alice.headers,'DELETE')).status,409);
+    assert.equal((await send('/fund-holdings/'+fund.id+'?version=1',{},alice.headers,'DELETE')).status,200);
     const aliceAsset=await send('/positions',{instrument:CATALOGUE[3],holdingEnabled:false,thesis:'Alice private thesis'},alice.headers);
     const bobAsset=await send('/positions',{instrument:CATALOGUE[3],holdingEnabled:true,quantity:'2',averageCost:'500',thesis:'Bob private thesis'},bob.headers);
     assert.equal(aliceAsset.status,201);

@@ -6,6 +6,8 @@ import type { Store } from './store.ts';
 
 export function createWorkspaceWorker(store: Store, services: ReturnType<typeof createApplication>, active = () => true) {
   const owner = randomUUID();
+  let navTask:Promise<void>|undefined;
+  let lastNavAt=0;
   let ticking=false, delivering=false, stopping=false, lastNewsAt=0, lastScreenAt=0;
   let marketTask:Promise<void>=Promise.resolve(), deliveryTask:Promise<void>=Promise.resolve(), newsTask:Promise<unknown>=Promise.resolve();
 
@@ -39,6 +41,16 @@ export function createWorkspaceWorker(store: Store, services: ReturnType<typeof 
       catch {console.error('[screen-changes] unable to update one or more subscriptions');}
       finally {store.releaseLease('screen-changes',owner);}
     }
+    if(!navTask && Date.now()-lastNavAt>=30_000) {
+      lastNavAt=Date.now();
+      if(store.list('fundHoldings',{limit:1}).length && !getSettings(store).demoMode && store.acquireLease('fund-nav',owner,90_000)) {
+        navTask=services.funds.refresh(()=>!stopping && active() && !getSettings(store).demoMode)
+          .catch(()=>console.error('[fund-nav] update failed')).finally(()=>{
+            store.releaseLease('fund-nav',owner);
+            navTask=undefined;
+          });
+      }
+    }
     if(!ticking)marketTask=tick();
     if(!delivering){
       delivering=true;
@@ -48,7 +60,7 @@ export function createWorkspaceWorker(store: Store, services: ReturnType<typeof 
 
   async function drain() {
     stopping=true;
-    await Promise.allSettled([marketTask,deliveryTask]);
+    await Promise.allSettled([marketTask,deliveryTask,navTask]);
     await Promise.allSettled([newsTask,services.waitForRequests()]);
   }
 
