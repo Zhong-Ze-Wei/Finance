@@ -5,8 +5,9 @@ import './styles.css';
 import './studio.css';
 import './workspace.css';
 import './market-pages.css';
+import './portfolio.css';
 
-// A new visit or reload should open the cards and large chart, including after reading a long answer.
+// Every section starts at its own heading, including after reading a long answer.
 window.history.scrollRestoration = 'manual';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
 

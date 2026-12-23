@@ -64,3 +64,34 @@ Custom feeds and literal IP URLs cannot use this exception.
 
 Third-party package versions and their transitive dependencies are recorded in
 the new application's lockfile. Their original licenses remain with the packages.
+
+## Spreadsheet import
+
+The browser loads read-excel-file on demand for XLSX files. The following components use the MIT License.
+
+- read-excel-file — Copyright (c) 2018 gitlab.com/catamphetamine
+- worker-f — Copyright (c) 2018 gitlab.com/catamphetamine
+- fflate — Copyright (c) 2026 Arjun Barrett
+- saxen — Copyright (c) 2012 Vopilovskii Konstantin   <flash.vkv@gmail.com> and Copyright (c) 2017-present Nico Rehwaldt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Home screen icons
+
+The build uses [@resvg/resvg-js](https://github.com/thx/resvg-js) under MPL-2.0 to render PNG icons from the project’s SVG. The renderer runs only in the build and development environments.

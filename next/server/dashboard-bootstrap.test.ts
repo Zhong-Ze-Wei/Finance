@@ -8,7 +8,7 @@ const source = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(source, 'dashboard startup script is in the entry HTML');
 const startup = source.replaceAll('%BASE_URL%', '/finance/');
 
-function visit({ hash = '', blockedStorage = false, memberRange = '180' } = {}) {
+function visit({ hash = '#asset-board', blockedStorage = false, memberRange = '180' } = {}) {
   const calls: Array<{ url: string; options: RequestInit }> = [];
   const session = new Map([['finance-expected-workspace','member'],['holdings-observer-token','fixture-token']]);
   const local = new Map([['observer-selected-asset','owner-position'],['observer-selected-asset:member','member:id'],
@@ -49,6 +49,10 @@ test('startup uses the current workspace chart range, with a bounded default for
   assert.match(visit({memberRange:'0'}).calls[0].url, /&chartDays=0$/);
   assert.match(visit({memberRange:'360'}).calls[0].url, /&chartDays=90$/);
   for (const memberRange of ['365','1096','1826','3652']) assert.match(visit({memberRange}).calls[0].url, /&chartDays=0$/);
+});
+
+test('portfolio requests only the workspace, including a cold start from the phone icon',()=>{
+  for(const hash of ['', '#holdings'])assert.deepEqual(visit({hash}).calls.map(c=>c.url),['/finance/api/v1/dashboard?view=workspace']);
 });
 
 test('direct ETF discovery bootstraps a single chart-free workspace request without crossing identities', async () => {

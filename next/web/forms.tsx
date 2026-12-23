@@ -27,8 +27,8 @@ function SearchCandidate({ candidate, onChoose, primary = false, commonReason, v
   </button>;
 }
 
-export function PositionForm({ position, holdingEditor=false, valuationQuote, suspended, backLabel, restoreFocus, onRecordTrade, onClose, onSaved }: {
-  position?: PositionView; holdingEditor?:boolean; valuationQuote?:Quote|null; suspended?:boolean;
+export function PositionForm({ defaultAccount, position, holdingEditor=false, valuationQuote, suspended, backLabel, restoreFocus, onRecordTrade, onClose, onSaved }: {
+  defaultAccount?: string; position?: PositionView; holdingEditor?:boolean; valuationQuote?:Quote|null; suspended?:boolean;
   backLabel?:string; restoreFocus?:boolean;
   onRecordTrade?:(trigger:HTMLButtonElement)=>void; onClose:()=>void; onSaved:(saved:Position,instrument:Instrument)=>void;
 }) {
@@ -55,7 +55,7 @@ export function PositionForm({ position, holdingEditor=false, valuationQuote, su
   const [currentValueInput, setCurrentValueInput] = useState('');
   const [entryQuote, setEntryQuote] = useState<Quote|null>(showValueFirst?openingQuote:null);
   const [direction, setDirection] = useState<'long' | 'short'>(position?.direction || 'long');
-  const [account, setAccount] = useState(position?.account || '我的账户');
+  const [account, setAccount] = useState(position?.account || defaultAccount || '我的账户');
   const [dailyAlertLimit, setDailyAlertLimit] = useState(position?.dailyAlertLimit ?? 0);
   const [thesis, setThesis] = useState(position?.thesis || '');
   const referenceOnly = instrument && referencePriceOnly(instrument);

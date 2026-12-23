@@ -1,0 +1,139 @@
+/** Built UI acceptance. Only loopback, an in-memory store and synthetic data. */
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {resolve} from 'node:path';
+import express from 'express';
+import {createApplication} from '../server/app.ts';
+import {Store} from '../server/store.ts';
+import {CATALOGUE} from '../server/market.ts';
+import {createPosition} from '../server/domain.ts';
+
+const pw=await import(process.env.FINANCE_PLAYWRIGHT_MODULE??'playwright');
+const token=randomBytes(32).toString('hex');
+const day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);
+const forbid=async()=>{throw Error('Offline acceptance');};
+const fetchImpl=async input=>{
+  const url=new URL(String(input));
+  if(url.href==='https://fund.eastmoney.com/js/fundcode_search.js')return new Response(JSON.stringify([
+    ['000101','','示例均衡混合A','混合'],['000102','','示例均衡混合C','混合'],['000103','','示例债券A','债券'],
+  ]));
+  if(url.origin==='https://api.fund.eastmoney.com' && url.pathname==='/f10/lsjz') {
+    const historical=url.searchParams.get('startDate');
+    return Response.json({ErrCode:0,Data:{LSJZList:historical?
+      [{FSRQ:historical,DWJZ:'1.0000'}]:[{FSRQ:day(1),DWJZ:'1.5000',JZZZL:'3.45'},{FSRQ:day(2),DWJZ:'1.4500'}]}});
+  }
+  return forbid();
+};
+const browser=await (process.argv.includes('--webkit')?pw.webkit:pw.chromium).launch();
+try {
+  for(const [width,height] of [[320,568],[390,844],[844,390],[1440,900]]) {
+    const store=new Store();
+    const asset=CATALOGUE[0];
+    store.put('instruments',asset);
+    store.put('positions',createPosition({holdingEnabled:false},asset.id));
+    store.put('meta',{id:'scheduler',lastTickAt:new Date().toISOString()});
+    store.put('meta',{id:'poll',at:new Date().toISOString()});
+    const service=createApplication({store,token,publicBasePath:'/finance',staticDir:resolve('dist'),
+      serverAiKey:'',fetchImpl,engineOptions:{quoteFetcher:forbid,barFetcher:forbid}});
+    const app=express();
+    // Mirror the subpath cookie rewrite from deploy/huawei/sites-https.conf.
+    app.use('/finance',(req,res,next)=>{
+      const set=res.setHeader.bind(res);
+      res.setHeader=(name,value)=>set(name,name.toLowerCase()==='set-cookie'?
+        [value].flat().map(s=>s.replace('Path=/api','Path=/finance/api')):value);
+      next();
+    },service.app);
+    const server=app.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const url='http://127.0.0.1:'+server.address().port+'/finance/';
+    const context=await browser.newContext({viewport:{width,height},isMobile:width<900,hasTouch:width<900,
+      locale:'zh-CN',reducedMotion:'reduce',serviceWorkers:'block'});
+    try {
+      const page=await context.newPage();
+      page.setDefaultTimeout(8000);
+      const errors=[],writes=[];
+      page.on('pageerror',e=>errors.push(e.name));
+      await page.route('**/*',route=>{
+        const req=route.request();
+        if(!req.url().startsWith(url)){errors.push('external');return route.abort();}
+        const path=new URL(req.url()).pathname;
+        if(path.endsWith('/bars') || new URL(req.url()).searchParams.has('initialChart'))errors.push('unnecessary chart');
+        if(req.method()==='POST' && path.endsWith('/imports/balances'))writes.push(path);
+        return route.continue();
+      });
+      const locate=s=>page.locator(s);
+      const button=name=>page.getByRole('button',{name,exact:true});
+      const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
+      const fits=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+        [...document.querySelectorAll('.ph,.modal,.hi-scroll,.modal__body')].every(el=>el.scrollWidth<=el.clientWidth+1)));
+      const enter=async code=>{
+        await locate('.ph-import').click();
+        await fill('搜索已有资产',code);
+        await locate('.hi-search-results button').filter({hasText:code}).first().click();
+        await locate('.hi-asset small').filter({hasText:'净值'}).waitFor();
+      };
+      const save=async label=>{
+        await fits();
+        await button(label).click();
+        await locate('.import-sheet').waitFor({state:'detached'});
+      };
+      await page.goto(url);
+      await locate('.login input[type=password]').fill(token);
+      await locate('.login button[type=submit],.login .button--primary').first().click();
+      await locate('.ph-start').waitFor();
+      await fits();
+      assert.equal(await locate('.ph-total').count(),0);
+      await enter('000101');
+      await fill('持有金额（元）','300');
+      await button('亏损').click();await fill('持有盈亏','12');
+      assert.equal(writes.length,0);
+      await save('开始追踪');
+      await locate('.ph-total').filter({hasText:'300.00'}).waitFor();
+      assert.match(await locate('.ph-numbers').innerText(),/-12\.00/);
+      await enter('000102');
+      await button('买入日').click();
+      await fill('份额确认日',day(45));
+      await locate('.hi-when').filter({hasText:'净值 1.0000'}).waitFor();
+      await fill('净买入金额（元）','100');
+      await fill('手续费（元）','2');
+      await save('开始追踪');
+      await locate('.ph-total').filter({hasText:'450.00'}).waitFor();
+      await locate('.ph-import').click();
+      await page.getByRole('button',{name:/批量录入/}).click();
+      await locate('input[type=file]').setInputFiles({name:'sample.csv',mimeType:'text/csv',
+        buffer:Buffer.from('基金代码,持有金额,持有收益\n000101,550,15\n000103,75,-3\n')});
+      await button('确认追踪 1 笔').waitFor();
+      assert.equal(writes.length,2);
+      await save('确认追踪 1 笔');
+      await locate('.ph-total').filter({hasText:'525.00'}).waitFor();
+      await page.reload();
+      await locate('.ph-total').filter({hasText:'525.00'}).waitFor();
+      const funds=store.list('fundHoldings');
+      assert.equal(funds.length,3);
+      assert.equal(funds.find(f=>f.code==='000101').amount,'300');
+      assert.equal(funds.find(f=>f.code==='000102').totalCost,'102');
+      assert.equal(store.list('positions').length,1);
+      await locate('.ph-moves').click();
+      await locate('.pm-group').waitFor();
+      await fits();
+      await locate('.pm-intro summary').click();
+      await button('5%').click();
+      await locate('.pm-intro summary').filter({hasText:'5%'}).waitFor();
+      await locate('.pm-group button').last().click();
+      await locate('.ph-detail').waitFor();
+      await fits();
+      await button('隐藏金额和数量').click();
+      assert.equal(await locate('.ph-total').innerText(),'••••');
+      assert.deepEqual(errors,[]);
+      assert.equal(writes.length,3);
+      console.log('Passed',width,height);
+    } finally {
+      await context.close();
+      server.closeAllConnections();
+      await new Promise(resolve=>server.close(resolve));
+      await service.waitForRequests();
+      store.close();
+    }
+  }
+} finally {await browser.close();}

@@ -1,3 +1,4 @@
+import PortfolioHome from './PortfolioHome.tsx';
 import { configureUsage,track } from './usage.ts';
 import {chartPeriods, supportsExtendedDailyHistory, type BarInterval} from '../shared/chart-periods.ts';
 import { mainlandSinaSession } from '../shared/mainland-session.ts';
@@ -10,7 +11,7 @@ import { barDate } from './chart-data.ts';
 import { hasPriceLevels, type PriceLevelResult } from '../shared/price-levels.ts';
 import { isChartPriceTarget, nearestMonitoredPriceTarget, priceAlertFromClose, type RulePriceSeed } from './price-target.ts';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { Compass, Banknote, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, LoaderCircle, Pencil, Plus, RefreshCw, Settings2, Sparkles, Trash2, X, History, ChartNoAxesCombined, Newspaper, Palette, ArrowUpRight, Radio, ArrowDownRight, ArrowLeftRight, FlaskConical, Search } from 'lucide-react';
+import { Wallet, Compass, Banknote, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, LoaderCircle, Pencil, Plus, RefreshCw, Settings2, Sparkles, Trash2, X, History, ChartNoAxesCombined, Newspaper, Palette, ArrowUpRight, Radio, ArrowDownRight, ArrowLeftRight, FlaskConical, Search } from 'lucide-react';
 import type { AppSettings, AssetTrend, Bar, Channel, Dashboard, EventRecord, Instrument, Position, PositionView, Rule, RuleState } from '../shared/contracts.ts';
 import { api, ApiError, colorClass, dateTime, formatPrice, json, setToken, signed } from './api.ts';
 import { DeferredPanelBoundary, Empty, ErrorBox, Field, Loading, Modal, PriceChart, Toggle } from './components.tsx';
@@ -50,6 +51,7 @@ const PriceLevels = lazy(()=>import('./PriceLevels.tsx'));
 const HoldingLedger = lazy(()=>import('./HoldingLedger.tsx'));
 const CompanyResearch = lazy(()=>import('./CompanyResearch.tsx'));
 const loadSettings = () => import('./Settings.tsx');
+const ImportHoldings = lazy(()=>import('./ImportHoldings.tsx'));
 const loadPositionForm = () => import('./forms.tsx');
 const loadRuleForm = () => import('./RuleForm.tsx');
 const Settings = lazy(loadSettings);
@@ -68,7 +70,7 @@ type ChartResponse = Omit<ChartData,'bars'> & ({ candles: ChartCandle[] } | { ba
 type ChartPreview = ChartData & { tailRevision?: string };
 type DialogOrigin = { trigger:HTMLButtonElement; scrollTop:number };
 type RequestedRuleDraft = { positionId:string; seed?:RulePriceSeed; initialProfitMetric?:'profit'|'profitPercent'; fromPriceLevels?:boolean; priceOrigin?:DialogOrigin };
-type PositionEditor = { position?:PositionView; holdingEditor?:boolean; origin?:DialogOrigin };
+type PositionEditor = { defaultAccount?:string; position?:PositionView; holdingEditor?:boolean; origin?:DialogOrigin };
 type NewsArchiveLaunch = {
   trigger: HTMLButtonElement; instrument?: Pick<Instrument, 'id'|'name'>; articleId?: string; backLabel?:string;
   launchId?: number; positionId?: string; parked?: boolean; resumeArticleId?: string; returnTrigger?: HTMLButtonElement; evidence?:AnswerNewsEvidence; preview?:NewsPreview;
@@ -150,10 +152,20 @@ function AssetCard({ position, selected, onSelect, trend, marketLabel, reminder,
   </button>;
 }
 
+function section() {
+  if(location.hash==='#discover')return 'discover';
+  return !location.hash || location.hash==='#holdings' ? 'holdings' : 'market';
+}
+
 export default function App() {
-  const [discover,setDiscover]=useState(()=>location.hash==='#discover');
+  const [page,setPage]=useState(section);
+  const discover=page==='discover', home=page==='holdings', watching=page==='market';
+  const [accountFilter,setAccountFilter]=useState('');
+  const [currencyFilter,setCurrencyFilter]=useState('');
+  const [movementOpen,setMovementOpen]=useState(false);
+  const [importing,setImporting]=useState<{id?:string}|null>(null);
   useEffect(()=>{
-    const follow=()=>{setDiscover(location.hash==='#discover');window.scrollTo({top:0,behavior:'instant'});};
+    const follow=()=>{setPage(section());setMovementOpen(false);setImporting(null);window.scrollTo({top:0,behavior:'instant'});};
     window.addEventListener('hashchange',follow);
     return ()=>window.removeEventListener('hashchange',follow);
   },[]);
@@ -211,7 +223,7 @@ export default function App() {
   const load = useCallback(async (startup = false) => {
     const ticket = dashboardRequest.current.begin();
     try {
-      const initial = startup && location.hash!=='#discover' ? `&initialChart=${encodeURIComponent(rememberedSelection() ?? '')}&technical=defer&chartDays=${rememberedDailyRange()}` : '';
+      const initial = startup && section()==='market' ? `&initialChart=${encodeURIComponent(rememberedSelection() ?? '')}&technical=defer&chartDays=${rememberedDailyRange()}` : '';
       const result = await api<StartupDashboard>(`/dashboard?view=workspace${initial}`, {signal:AbortSignal.timeout(12_000),cache:'no-store'});
       if (dashboardRequest.current.isCurrent(ticket)) {
         const receivedWorkspace = result.viewer?.id ?? null;
@@ -227,6 +239,7 @@ export default function App() {
           setChartTargetKey(null);
           setChartTargetChoices({});
           setChartIntervals({});
+          setAccountFilter('');setCurrencyFilter('');setMovementOpen(false);setImporting(null);
           setExpectedWorkspace(receivedWorkspace);
           setSelectedId(rememberedSelection());
         }
@@ -252,6 +265,8 @@ export default function App() {
         configureUsage(!!dashboard.uiObservation);
         if(firstOpen.current){firstOpen.current=false;track('open');}
         setDashboard(dashboard);
+        setAccountFilter(previous=>[...dashboard.positions,...dashboard.fundHoldings??[]]
+          .some(row=>row.account===previous)?previous:'');
         setError(null);
         setBrowserOffline(false);
         setAuthRequired(false);
@@ -278,7 +293,7 @@ export default function App() {
     observer.observe(node);
     updateRail();
     return () => observer.disconnect();
-  }, [category,railKey,updateRail,discover]);
+  }, [category,railKey,updateRail,watching]);
   const rememberedId = selectedVisibleId(selectedId, boardIds);
   const currentId = selectedVisibleId(rememberedId, ids);
   const revealCard = useCallback((id: string, focus: boolean) => {
@@ -296,9 +311,9 @@ export default function App() {
     // Appending to the watchlist leaves a horizontal browsing position intact.
     const appended = previous?.category===category && previous.currentId===currentId && railKey.startsWith(previous.key+',');
     if (currentId && !appended) revealCard(currentId, false);
-  }, [category, currentId, railKey, revealCard]);
+  }, [category, currentId, railKey, revealCard, watching]);
   const selected = dashboard?.positions.find(position => position.id === currentId);
-  const market = useMarketPage(Boolean(selected && !discover && !authRequired && !dashboard?.settings.demoMode));
+  const market = useMarketPage(Boolean(selected && watching && !authRequired && !dashboard?.settings.demoMode));
   useEffect(()=>{if(market.page==='research')track('research');},[market.page]);
   const researchKey = selected ? researchSessionKey(selected.id,selected.instrumentId) : '';
   const watchArticles = useCallback((listener:()=>void)=>researchSessions.subscribe(researchKey,listener),[researchSessions,researchKey]);
@@ -359,6 +374,7 @@ export default function App() {
   }, [load,researchSessions]);
   useEffect(() => {
     if (!authRequired) return;
+    setAccountFilter('');setCurrencyFilter('');setMovementOpen(false);setImporting(null);
     chartCache.current.clear();
     chartPreviews.current.clear();
     chartViews.current.clear();
@@ -393,17 +409,17 @@ export default function App() {
     };
   }, [authRequired, hasDashboard, load]);
   useEffect(() => { if (!toast || toast.assetId) return; const timer = setTimeout(() => setToast(null), toast.error ? 9000 : 4500); return () => clearTimeout(timer); }, [toast]);
-  useEffect(() => { document.title = discover?'发现 ETF · 持仓观察':selected ? `${selected.instrument.name} · 持仓观察` : '持仓观察'; }, [discover,selected?.instrument.name]);
+  useEffect(() => { document.title = home?'我的持仓 · 持仓观察':discover?'发现 ETF · 持仓观察':selected ? `${selected.instrument.name} · 持仓观察` : '持仓观察'; }, [home,discover,selected?.instrument.name]);
   useEffect(() => { setAnalysis(null); }, [currentId, interval]);
   useEffect(() => {
-    if (discover || !currentId || authRequired) return;
+    if (!watching || !currentId || authRequired) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') setChartRevision(value => value + 1);
     }, interval === '1d' && !waitingForClose ? 3_600_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [discover, currentId, interval, authRequired, waitingForClose]);
+  }, [watching, currentId, interval, authRequired, waitingForClose]);
   useEffect(() => {
-    if (discover || !currentId || !chartKey || authRequired) return;
+    if (!watching || !currentId || !chartKey || authRequired) return;
     const key = chartKey;
     const cached = chartCache.current.get(key);
     const freshness = cached?.data.refreshError || interval !== '1d' || waitingForClose ? 20_000 : 180_000;
@@ -449,7 +465,7 @@ export default function App() {
       });
     });
     return () => controller.abort();
-  }, [discover, currentId, interval, chartKey, chartRevision, authRequired]);
+  }, [watching, currentId, interval, chartKey, chartRevision, authRequired]);
   async function action(key: string, path: string, body: unknown = {}, message?: string) {
     setBusy(key); try { const result = await api(path, json(body)); await load(); if (message) notify(message); return result; }
     catch (e) { notify((e as Error).message, true); return undefined; } finally { setBusy(''); }
@@ -825,34 +841,71 @@ export default function App() {
   const ruleBackLabel = requestedRule?.seed?.session ? '返回图表' : requestedRule?.fromPriceLevels ? '返回参考价位'
     : ruleListPosition || reminderView ? '返回提醒规则' : chartTargetOpen ? '返回目标价' : undefined;
   const canBacktest = selected && (selected.instrument.type==='etf' || selected.instrument.type==='crypto');
-  return <div className="app">
-    <header className="app-header">
-      <div className="app-brand"><span className="app-brand__mark" aria-hidden="true"><ChartNoAxesCombined size={19}/></span><h1>持仓观察</h1></div>
-      {!dashboard.settings.demoMode && <nav className="app-views" aria-label="主要页面">
-        <a href="#asset-board" aria-current={!discover?'page':undefined}><ChartNoAxesCombined size={15}/>看盘</a>
-        <a href="#discover" aria-current={discover?'page':undefined} onPointerEnter={()=>void loadDiscovery().catch(()=>{})}><Compass size={15}/>ETF 发现</a>
-      </nav>}
-      <div className="app-header__actions">
-        {!discover && selected && !dashboard.settings.demoMode && <button type="button" className="button button--ghost market-research-entry" data-chart-entry={Boolean(currentBars?.bars.length) || undefined} aria-label="新闻与问答" title="新闻与问答" aria-controls="asset-research" onClick={goToResearch}><Newspaper size={17} aria-hidden="true"/><span>新闻与问答</span><ChevronDown className="market-research-entry__direction" size={14} aria-hidden="true"/></button>}
-        <button className="button button--ghost" id="global-reminders" aria-label={failures?`提醒，${failures} 条投递待处理`:'提醒'} onClick={event=>{event.currentTarget.focus({preventScroll:true});showReminderView(failures?'records':'rules','issues');}}><Bell size={17}/><span>提醒</span>{failures>0&&<span className="count count--danger" aria-hidden="true">{failures}</span>}</button>
-        <button className="button button--icon button--ghost" aria-label="切换主题与外观" title="界面主题" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setThemeOpen(true);}}><Palette size={17}/></button>
-        <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}><Settings2 size={18}/></button>
-      </div>
-    </header>
-    {dashboard.previewDay&&<div className="market-preview-badge" role="status">本机预览 · {dashboard.previewDay} 收盘 · 独立数据，不会发信</div>}
-    {discover && !dashboard.settings.demoMode
-      ? <DeferredPanelBoundary><Suspense fallback={<Loading text="正在打开发现…"/>}><Discovery key={dashboard.viewer?.id ?? 'owner'} dashboard={dashboard}
-        onAdded={savePosition} onOpen={position=>{location.hash='asset-board';setDiscover(false);openAddedAsset(position);}}
-        onChannelSaved={applySavedChannel} onChannels={()=>setSettingsOpen('channels')}/></Suspense></DeferredPanelBoundary>
-      : <main className={"workspace"+(selected&&!dashboard.settings.demoMode?" workspace--market":"")}>
-      {monitorIssue ? <div className="monitor-notice" role="status">
+  function toMarket(position:PositionView) {
+    location.hash='asset-board';
+    setPage('market');
+    openAddedAsset(position);
+  }
+  const portfolios=Array.from(new Set([...dashboard.positions,...dashboard.fundHoldings??[]].map(row=>row.account)));
+  const entryAccount=portfolios.includes(accountFilter)?accountFilter:portfolios.length===1?portfolios[0]:'我的账户';
+  function manualHolding(button:HTMLButtonElement) {
+    setImporting(null);
+    setPositionForm({defaultAccount:entryAccount,origin:captureDialogOrigin(button)});
+  }
+  async function removeFund(id:string,version:number) {
+    const item=dashboard?.fundHoldings?.find(fund=>fund.id===id);
+    if(!item || !window.confirm('从「'+item.account+'」移除 '+item.name+'？只停止本应用追踪，不会赎回基金。'))return;
+    try {
+      await api('/fund-holdings/'+encodeURIComponent(id)+'?version='+version,{method:'DELETE'});
+      await load(); notify('已移除基金。');
+    } catch(e){notify((e as Error).message,true);}
+  }
+  const notices=<>{monitorIssue ? <div className="monitor-notice" role="status">
         <Radio size={18} aria-hidden="true"/><div><strong>{monitorIssue.label}</strong><p>{monitorIssue.message}</p></div>
         <button className="button" type="button" onClick={() => monitorIssue.kind === 'connection' ? void load() : setSettingsOpen('data')}>{monitorIssue.kind === 'connection' ? '重新连接' : '运行状态'}</button>
       </div> : <ErrorBox message={error} />}
       {deliveryNotice && <div className="monitor-notice monitor-notice--delivery" role="status">
         <Bell size={18} aria-hidden="true"/><div><strong>通知投递需检查</strong><p>{deliveryNotice}</p></div>
         <button className="button" type="button" onClick={() => setSettingsOpen('channels')}>通知渠道</button>
-      </div>}
+      </div>}</>;
+  return <div className={home?'app app--holdings':'app'}>
+    <header className="app-header">
+      <div className="app-brand"><span className="app-brand__mark" aria-hidden="true"><ChartNoAxesCombined size={19}/></span><h1>持仓观察</h1></div>
+      {!dashboard.settings.demoMode && <nav className="app-views" aria-label="主要页面">
+        <a href="#holdings" aria-current={home?'page':undefined}><Wallet size={17}/>持仓</a>
+        <a href="#asset-board" aria-current={watching?'page':undefined}><ChartNoAxesCombined size={15}/>看盘</a>
+        <a href="#discover" aria-current={discover?'page':undefined} onPointerEnter={()=>void loadDiscovery().catch(()=>{})}><Compass size={15}/>ETF 发现</a>
+      </nav>}
+      <div className="app-header__actions">
+        {watching && selected && !dashboard.settings.demoMode && <button type="button" className="button button--ghost market-research-entry" data-chart-entry={Boolean(currentBars?.bars.length) || undefined} aria-label="新闻与问答" title="新闻与问答" aria-controls="asset-research" onClick={goToResearch}><Newspaper size={17} aria-hidden="true"/><span>新闻与问答</span><ChevronDown className="market-research-entry__direction" size={14} aria-hidden="true"/></button>}
+        <button className="button button--ghost" id="global-reminders" aria-label={failures?`提醒，${failures} 条投递待处理`:'提醒'} onClick={event=>{event.currentTarget.focus({preventScroll:true});
+          setToast(null);
+          if(home && !failures && ((dashboard.fundHoldings?.length??0)>0 || dashboard.positions.some(hasOpenHolding)))setMovementOpen(true);
+          else showReminderView(failures?'records':'rules','issues');}}><Bell size={17}/><span>提醒</span>{failures>0&&<span className="count count--danger" aria-hidden="true">{failures}</span>}</button>
+        <button className="button button--icon button--ghost" aria-label="切换主题与外观" title="界面主题" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setThemeOpen(true);}}><Palette size={17}/></button>
+        <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}><Settings2 size={18}/></button>
+      </div>
+    </header>
+    {dashboard.previewDay&&<div className="market-preview-badge" role="status">本机预览 · {dashboard.previewDay} 收盘 · 独立数据，不会发信</div>}
+    {home && !dashboard.settings.demoMode
+      ? <PortfolioHome key={dashboard.viewer?.id??'owner'} dashboard={dashboard} notices={notices}
+          movementOpen={movementOpen} setMovementOpen={setMovementOpen}
+          onReload={()=>void load()} onMovementSaved={movement=>{
+            dashboardRequest.current.invalidate();
+            setDashboard(prev=>prev && prev.viewer?.id===dashboard.viewer?.id?{...prev,movement}:prev);
+          }}
+          onReminderRules={()=>showReminderView('rules','issues')}
+          account={accountFilter} onAccount={setAccountFilter} currency={currencyFilter} onCurrency={setCurrencyFilter}
+          onImport={id=>{setToast(null);setImporting({id});}} onRemoveFund={removeFund} onManual={manualHolding}
+          onEdit={(row,button)=>row.holdingSummary ? openHoldingLedger(row.id,button) : openHoldingEditor(row,button)}
+          onRules={row=>setRuleListPositionId(row.id)} onChart={toMarket}
+          quoteStatus={row=>cardQuoteStatus(row.quote?.quality,marketHealthById.get(row.instrumentId),quotePause(row),pendingFirstQuotes.has(row.instrumentId))}/>
+      : discover && !dashboard.settings.demoMode
+      ? <DeferredPanelBoundary><Suspense fallback={<Loading text="正在打开发现…"/>}><Discovery key={dashboard.viewer?.id ?? 'owner'} dashboard={dashboard}
+        onAdded={savePosition} onOpen={toMarket}
+        onChannelSaved={applySavedChannel} onChannels={()=>setSettingsOpen('channels')}/></Suspense></DeferredPanelBoundary>
+      : <main className={"workspace"+(selected&&!dashboard.settings.demoMode?" workspace--market":"")}>
+      {notices}
       {dashboard.settings.demoMode ? <ErrorBox message="当前服务仍处于演示模式。请在服务器切换到正式数据后使用。" /> : <>
         <section className="asset-board" id="asset-board" aria-label="关注的资产"><div className="section-toolbar"><div className="workspace-heading"><h2>我的关注</h2>
           {selected && <CompactAssetFilters positions={watchlist} value={category} onChange={setCategory} label="主页资产分类" />}
@@ -1018,7 +1071,15 @@ ${sourceError}`} />}
     {ruleDelivery && <RuleDeliveryEditor key={ruleDelivery.id} rule={ruleDelivery} state={ruleStates.get(ruleDelivery.id)}
       dashboard={dashboard} backLabel={ruleListPosition || reminderView ? '返回提醒规则' : chartTargetOpen ? '返回目标价' : undefined}
       onClose={closeRuleDelivery} onSaved={saveRuleDelivery} onChannelSaved={applySavedChannel} onRead={load}/>}
-    {positionForm && <Suspense fallback={<div className="workspace-opening" role="status"><LoaderCircle className="spin" size={16}/>正在打开资产…</div>}><PositionForm position={positionForm.position} holdingEditor={positionForm.holdingEditor}
+    {importing && home && <DeferredPanelBoundary><Suspense fallback={<div className="workspace-opening" role="status">正在打开录入…</div>}>
+      <ImportHoldings key={dashboard.viewer?.id??'owner'} dashboard={dashboard} id={importing.id} account={entryAccount}
+        onManual={manualHolding} onClose={()=>setImporting(null)} onSaved={(receipt,account,currency)=>{
+          setImporting(null);setAccountFilter(account);setCurrencyFilter(currency);
+          notify('已保存 '+(receipt.added+receipt.changed)+' 笔持仓。');
+          void load();
+        }}/>
+    </Suspense></DeferredPanelBoundary>}
+    {positionForm && <Suspense fallback={<div className="workspace-opening" role="status"><LoaderCircle className="spin" size={16}/>正在打开资产…</div>}><PositionForm defaultAccount={positionForm.defaultAccount} position={positionForm.position} holdingEditor={positionForm.holdingEditor}
       backLabel={boardOpen?'返回管理卡片':undefined}
       restoreFocus={!positionForm.origin}
       suspended={Boolean(ledgerPosition)}
@@ -1088,6 +1149,6 @@ ${sourceError}`} />}
     )} onClose={() => setReplay(null)} />}
     {analysis && analysis.id === currentId && <ChartAnalysis key={analysis.id} position={analysis} onClose={()=>setAnalysis(null)}/>}
     </Suspense></DeferredPanelBoundary>
-    {toast && <div className={`toast${toast.error?' toast--error':''}${toast.assetId?' toast--asset':''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <Bell size={18} /> : <Check size={18} />}<span>{toast.message}</span>{addedAsset && <button type="button" className="button button--ghost toast__action" onClick={()=>openAddedAsset(addedAsset)}>查看图表</button>}<button className="button button--icon" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}
+    {toast && <div className={`toast${toast.error?' toast--error':''}${toast.assetId?' toast--asset':''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <Bell size={18} /> : <Check size={18} />}<span>{toast.message}</span>{addedAsset && <button type="button" className="button button--ghost toast__action" onClick={()=>toMarket(addedAsset)}>查看图表</button>}<button className="button button--icon" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}
   </div>;
 }

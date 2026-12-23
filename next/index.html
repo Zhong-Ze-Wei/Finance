@@ -2,9 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101615" />
-    <meta name="description" content="轻量持仓观察：长期追踪 ETF 与数字资产，记录变化、规则与提醒。" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#101115" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="持仓观察" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="icon" href="%BASE_URL%holdings.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%holdings-180.png" />
+    <meta name="description" content="记录已有资产，查看市值、盈亏和波动提醒。" />
     <meta name="finance-shell" content="public" />
     <title>持仓观察 · 长期有据</title>
     <script>
@@ -19,7 +25,7 @@
           const range = localStorage.getItem('finance-chart-daily-range' + suffix);
           const days = ['365', '1096', '1826', '3652'].includes(range) ? '0'
             : ['0', '30', '90', '180'].includes(range) ? range : '90';
-          const path = location.hash === '#discover' ? '/dashboard?view=workspace'
+          const path = !location.hash || location.hash === '#holdings' || location.hash === '#discover' ? '/dashboard?view=workspace'
             : '/dashboard?view=workspace&initialChart=' + encodeURIComponent(selection) + '&technical=defer&chartDays=' + days;
           const headers = new Headers();
           if (workspace) headers.set('X-Finance-Workspace', workspace);
