@@ -46,7 +46,7 @@ try {
       });
       const brief = page.waitForResponse(response => response.url().includes('/news/brief?view=research') && response.ok());
       const dashboard = page.waitForResponse(response => response.url().includes('/dashboard?view=workspace&initialChart=') && response.ok());
-      await page.goto(url.href, { waitUntil: 'commit' });
+      await page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
       const market = page.locator('#asset-detail');
       const plot = market.locator('.asset-workspace__chart svg.market-chart__svg');
       const readout = market.locator('.asset-workspace__chart .market-chart__values time');

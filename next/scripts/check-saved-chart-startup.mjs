@@ -26,7 +26,7 @@ try {
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     const response = page.waitForResponse(response=>response.url().includes('/dashboard?view=workspace&initialChart=') && response.ok());
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const {board,positions} = await (await response).json();
     const visible = board.order.filter(id=>!board.hiddenIds.includes(id));
     const target = interval==='4h' ? positions.find(item=>item.instrument.symbol==='BINANCE:BTCUSDT') : positions.find(item=>item.id===visible[6]);

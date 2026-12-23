@@ -48,7 +48,7 @@ async function setup(width) {
   page.on('request', request => calls.push(new URL(request.url()).pathname));
   const go = async () => {
     const brief = page.waitForResponse(response => response.url().includes('/news/brief?view=research') && response.ok());
-    await page.goto(url.href, { waitUntil: 'commit', timeout: 25000 });
+    await page.goto(url.href+'#asset-board', { waitUntil: 'commit', timeout: 25000 });
     await plot.waitFor({ timeout: 20000 });
     await plot.evaluate(node => node.focus({ preventScroll: true }));
     await page.keyboard.press('End');

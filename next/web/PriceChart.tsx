@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Span,IntervalTarget } from '../shared/interval.ts';
 import { ScanLine,ArrowRightToLine, BellPlus, ChartCandlestick, ChartNoAxesCombined, Check, History, LoaderCircle, RotateCcw, SlidersHorizontal } from 'lucide-react';
@@ -82,6 +82,9 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   const pendingMove = useRef<(() => void) | null>(null);
   const [activeTime, setActiveTime] = useState(initialView?.activeTime ?? null);
   const [pinned, setPinned] = useState(initialView?.pinned ?? false);
+  // A selection on the short preview must stay on the same candle after
+  // older rows arrive, even when 'auto' would otherwise group them by week.
+  const [previewPeriod,setPreviewPeriod]=useState<Exclude<Resolution,'auto'>>();
   const [chartMode, setChartMode] = useState<'line' | 'candle'>(() =>
     rememberView ? readPreference('finance-chart-mode') !== 'line' ? 'candle' : 'line' : initialMode);
   function setMode(value: 'line' | 'candle') {
@@ -113,8 +116,10 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     container.current?.scrollIntoView({ block: 'nearest' });
   }, [focusRequest]);
   const [width,setWidth]=useState(900),[height,setHeight]=useState(()=>availableHeight(rememberView,compact,workspacePage));
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!container.current || typeof ResizeObserver==='undefined') return;
+    // Resolve the phone's bar interval before its first interactive frame.
+    setWidth(Math.max(180,container.current.clientWidth));
     const resize=()=>{
       const top = workspacePage==='chart' && chartElement.current
         ? chartElement.current.getBoundingClientRect().top + window.scrollY : undefined;
@@ -142,7 +147,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   const showPeriods=Boolean(!intraday && rangeControls && (workspacePage || rememberView || loadOlder || (compact && showAllInitially)));
   const custom=viewport && ('count' in viewport || viewport.custom);
   const period=showPeriods?(viewport && 'count' in viewport && viewport.period ? viewport.period :
-    resolvePeriod(resolution,width,daily,viewport && 'days' in viewport?viewport.days:range)):'day';
+    previewPeriod??resolvePeriod(resolution,width,daily,viewport && 'days' in viewport?viewport.days:range)):'day';
   const available=useMemo(()=>rollBars(daily,period),[daily,period]);
   const autoCount=useRef(0);
   async function expandHistory() {
@@ -209,10 +214,12 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     setHoverTime(null);
     setActiveTime(null);
     setPinned(false);
+    setPreviewPeriod(undefined);
     chartElement.current?.focus({preventScroll:true});
   }
   function selectRange(value: number) {
     track('chartRange');
+    setPreviewPeriod(undefined);
     autoCount.current=0;
     if (value===range && !viewport && !olderError) {
       if(value===0) void expandHistory();
@@ -227,6 +234,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
   }
   function adjustViewport(a:number,b:number) {
     if(!daily[a]||!daily[b]||a>=b)return;
+    setPreviewPeriod(undefined);
     cancelMove();setHoverTime(null);
     if(a===0 && b===daily.length-1){
       autoCount.current=0;setRange(0);setViewport(null);return;
@@ -242,6 +250,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     setViewport(p=>p&&'count'in p&&p.period===next&&p.endTime===endTime&&p.count===count?p:{endTime,count,period:next});
   }
   function choosePeriod(choice:Resolution) {
+    setPreviewPeriod(undefined);
     if(choice===resolution)return;
     if(viewport && 'count' in viewport && valid[0]) {
       setViewport({custom:true,days:Math.max(1,(Date.parse(valid.at(-1)!.time)-Date.parse(navShown[0].time))/86400000),endTime:valid.at(-1)!.time});
@@ -312,6 +321,11 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
     moveFrame.current = 0;
     pendingMove.current = null;
   }
+  useLayoutEffect(()=>{
+    // A hover on the departing panel must not obscure the pinned candle.
+    cancelMove();
+    setHoverTime(null);
+  },[workspacePage]);
   useEffect(resetSpan,[valid[0]?.time,valid.at(-1)?.time,period,study?.path]);
   function safeIndex(clientX:number,element:SVGSVGElement) {
     const frame=element.getBoundingClientRect();
@@ -398,7 +412,7 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
       return;
     }
     const bar = valid[pointerIndex(event.clientX, event.currentTarget.getBoundingClientRect())];
-    if(bar){setActiveTime(bar.time);setPinned(true);setHoverTime(null);}
+    if(bar){setActiveTime(bar.time);pinCandle();setHoverTime(null);}
   }
   function cancelPointer(event: PointerEvent<SVGSVGElement>) {
     if (drag.current?.pointerId !== event.pointerId) return;
@@ -437,6 +451,10 @@ export default function PriceChart({ study,bars, intraday=false, closeOnly=false
       setActiveTime(movement.bar.time);
       if (movement.viewport !== undefined) setViewport(movement.viewport?{...movement.viewport,period}:(viewport&&custom?{...viewport,endTime:available.at(-1)!.time}:null));
     }
+    pinCandle();
+  }
+  function pinCandle() {
+    if(partial && resolution==='auto')setPreviewPeriod(period);
     setPinned(true);
   }
   const modeButtons = closeOnly ? <span className="muted market-chart__mode">收盘走势</span> :

@@ -30,7 +30,7 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>{if(request.method()!=='GET' && new URL(request.url()).pathname.includes('/api/')) writes.push(request.method());});
     const incoming = page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/dashboard') && response.ok());
-    await page.goto(url.href,{waitUntil:'commit',timeout:20000});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit',timeout:20000});
     const snapshot = await (await incoming).json();
     const chart = page.locator('#asset-detail .market-chart__svg');
     const checked = [];

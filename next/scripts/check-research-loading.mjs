@@ -60,7 +60,7 @@ try {
     await route.continue();
   });
   const firstBrief = desktop.page.waitForRequest(request => briefPath.test(request.url()), { timeout: 25000 });
-  await desktop.page.goto(url.href, { waitUntil: 'commit' });
+  await desktop.page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
   await desktop.chart.waitFor({ timeout: 20000 });
   await firstBrief;
   await gate.promise;
@@ -100,7 +100,7 @@ try {
     await releaseOld.promise;
     await route.fulfill({ response }).catch(() => {});
   });
-  await mobile.page.goto(url.href, { waitUntil: 'commit' });
+  await mobile.page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
   await mobile.chart.waitFor({ timeout: 20000 });
   await mobile.page.waitForFunction(() => document.querySelector('.asset-card[aria-pressed="true"]'));
   const firstCard = await mobile.page.locator('.asset-card[aria-pressed="true"] .asset-card__symbol').textContent();
@@ -141,7 +141,7 @@ try {
     dashboard.settings.news.enabled = false;
     await route.fulfill({ response, json: dashboard });
   });
-  await disabled.page.goto(url.href, { waitUntil: 'commit' });
+  await disabled.page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
   await disabled.chart.waitFor({ timeout: 20000 });
   await disabled.entry.click();
   await disabled.page.getByText('新闻模块已关闭。', { exact: true }).waitFor();

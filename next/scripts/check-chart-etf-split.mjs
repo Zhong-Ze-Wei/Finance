@@ -41,7 +41,7 @@ try {
     const page = await context.newPage();
     const writes=[];
     page.on('request',request=>{if(request.method()!=='GET' && new URL(request.url()).pathname.includes('/api/')) writes.push(request);});
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     await page.locator('.asset-card').filter({has:page.getByText('SSE:512480',{exact:true})}).click();
     const market = page.locator('#asset-detail');
     const plot = market.locator('svg.market-chart__svg');

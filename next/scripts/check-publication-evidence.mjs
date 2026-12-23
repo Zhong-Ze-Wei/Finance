@@ -67,7 +67,7 @@ try {
       submissions.push(route.request().postDataJSON());
       return route.fulfill({json:answer});
     });
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const market=page.locator('#asset-detail'), plot=market.locator('svg.market-chart__svg');
     const card=page.locator('#watchlist-cards .asset-card').filter({has:page.getByText('BINANCE:BTCUSDT',{exact:true})});
     await press(card);

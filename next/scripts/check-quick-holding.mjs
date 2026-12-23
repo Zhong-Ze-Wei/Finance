@@ -60,7 +60,7 @@ try {
           && Math.abs(plot.getBoundingClientRect().height - Number.parseFloat(plot.style.height))<=0.2;
       });
     }
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const market=page.locator('#asset-detail');
     const card=page.locator('#watchlist-cards .asset-card').filter({has:page.getByText(symbol,{exact:true})});
     await press(card);

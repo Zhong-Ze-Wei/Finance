@@ -35,7 +35,7 @@ try {
       page.on('request', request => requests.push(new URL(request.url()).pathname));
       page.on('pageerror', error => errors.push(error.message));
       const dashboard = page.waitForResponse(response => response.url().includes('/dashboard?view=workspace&initialChart=') && response.ok());
-      await page.goto(url.href, { waitUntil: 'commit' });
+      await page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
       const { positions, board } = await (await dashboard).json();
       const visible = positions.filter(position => !board.hiddenIds.includes(position.id));
       const btc = visible.find(position => position.instrument.symbol === 'BINANCE:BTCUSDT');

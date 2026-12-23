@@ -83,7 +83,7 @@ try {
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
       }
 
-      await page.goto(url.href,{waitUntil:'commit'});
+      await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
       await page.locator('#asset-detail svg.market-chart__svg').waitFor({timeout:20000});
       await bell.click();
       await oneDialog(reminders);

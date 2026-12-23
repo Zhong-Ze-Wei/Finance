@@ -47,7 +47,7 @@ try {
       if (values.screenshots) await page.screenshot({path:join(values.screenshots,`chart-target-${width}-${name}.png`),animations:'disabled'});
     }
 
-    await page.goto(url.href,{waitUntil:'commit',timeout:20000});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit',timeout:20000});
     const card = symbol=>page.locator('.asset-card').filter({has:page.getByText(symbol,{exact:true})});
     await press(card('BINANCE:BTCUSDT'));
     const market = page.locator('#asset-detail');

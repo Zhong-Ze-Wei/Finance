@@ -50,7 +50,7 @@ try {
   page.on('request',req=>{if(askPath(new URL(req.url())))calls.push(req.url());});
   const replay=Boolean(liveReceipt);
   if(replay)await page.route(askPath,route=>route.fulfill({json:liveReceipt}));
-  await page.goto(root.href,{waitUntil:'commit',timeout:25000});
+  await page.goto(root.href+'#asset-board',{waitUntil:'commit',timeout:25000});
   const cardFor=position=>page.locator('.asset-card').filter({has:page.locator('.asset-card__symbol').getByText(position.instrument.symbol,{exact:true})});
   const card=cardFor(asset);
   await card.waitFor({timeout:20000});

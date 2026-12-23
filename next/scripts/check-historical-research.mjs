@@ -29,7 +29,7 @@ try {
   const isAsk = url=>url.pathname.endsWith('/research/ask');
   if (!values.ask) await page.route(isAsk, route=>route.fulfill({status:409,json:{message:'验收拦截问答'}}));
 
-  await page.goto(root.href,{waitUntil:'commit',timeout:25000});
+  await page.goto(root.href+'#asset-board',{waitUntil:'commit',timeout:25000});
   const market = page.locator('#asset-detail');
   const chart = market.locator('.asset-workspace__chart');
   const plot = chart.locator('.market-chart__svg');

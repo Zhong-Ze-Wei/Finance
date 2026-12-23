@@ -54,6 +54,10 @@ async function markCachedCopy(page, damaged = false) {
 }
 
 async function chart(page) {
+  if(!new URL(page.url()).hash && !values.baseline){
+    await page.locator('.ph').waitFor({timeout:20000});
+    await page.locator('a[href="#asset-board"]').first().click();
+  }
   await page.locator('#asset-detail svg.market-chart__svg').waitFor({timeout:20000});
 }
 

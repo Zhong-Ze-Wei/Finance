@@ -62,7 +62,7 @@ try {
     const brief = values.news
       ? page.waitForResponse(response => response.url().includes('/news/brief?view=research') && response.ok())
       : null;
-    await page.goto(url.href, { waitUntil: 'commit', timeout: 25000 });
+    await page.goto(url.href+'#asset-board', { waitUntil: 'commit', timeout: 25000 });
     const market = page.locator('#asset-detail');
     const panel = market.locator('.asset-analysis').first();
     const plot = panel.locator('.market-chart__svg');

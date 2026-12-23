@@ -25,7 +25,7 @@ try{
   const requests=[],errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   page.on('request',request=>requests.push({url:new URL(request.url()),method:request.method()}));
-  await page.goto(url.href,{waitUntil:'commit'});
+  await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
   const chart=page.locator('.market-chart__svg').first();
   const action=page.getByRole('button',{name:'用选中收盘价设提醒'});
   await chart.waitFor({timeout:20000});

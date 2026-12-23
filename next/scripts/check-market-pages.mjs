@@ -101,7 +101,7 @@ try {
         && !document.documentElement.hasAttribute('data-returning-overview');
     }, {}, { timeout: 8000 });
 
-    await page.goto(new URL('?view=home', url).href, { waitUntil: 'commit', timeout: 25000 });
+    await page.goto(new URL('?view=home#asset-board', url).href, { waitUntil: 'commit', timeout: 25000 });
     const workspace = page.locator('.workspace--market');
     const market = workspace.locator('#asset-detail');
     const chart = market.locator('.asset-workspace__chart .market-chart');
@@ -232,16 +232,17 @@ try {
       const item = await news.locator('.research-news-item').boundingBox();
       assert.ok(item.y >= second.top + second.height && item.y + item.height <= second.qaTop);
       assert.ok(second.questionBottom <= height + 1, JSON.stringify(second));
-      await news.getByRole('button', { name: /^查看全部 \d+ 条$/ }).waitFor();
+      await news.getByRole('button', { name: /^更多新闻 · \d+ 条$/ }).waitFor();
     }
     if (resizeDuringTurn) {
       const { remaining } = await resizeDuringTurn.jsonValue();
       await resizeDuringTurn.dispose();
-      assert.ok(remaining > 20, `The chart begins to shrink before the page arrives: ${remaining}px remaining`);
-      second.resizeBeforeLanding = Math.round(remaining);
+      // useMarketPage lands immediately before enabling research actions.
+      assert.ok(remaining !== null && Math.abs(remaining) <= 1, `Research activated away from its snap point: ${remaining}px`);
+      second.activationOffset = Math.round(remaining);
     }
     if (touch && height >= 844) {
-      const submit = qa.getByRole('button', { name: '提问', exact: true });
+      const submit = qa.getByRole('button', { name: '发送', exact: true });
       const daily = qa.getByRole('checkbox', { name: `纳入日线 ${pinnedDate}`, exact: true });
       const evidence = [daily, qa.getByRole('checkbox', { name: '联网查资料' })];
       const bounds = await Promise.all([...evidence, submit].map(control => control.boundingBox()));
@@ -254,6 +255,8 @@ try {
     }
     await capture('research');
 
+    // End the trackpad gesture before exercising a new scroll (160 ms grouping).
+    if (smallWheel) await page.waitForTimeout(200);
     await turnPage(1);
     await page.waitForFunction(scroll => window.scrollY > scroll + 25, second.scroll, { timeout: 5000 });
     assert.equal(await market.getAttribute('data-market-page'), 'research');
@@ -349,7 +352,7 @@ try {
       const btcFourHour = await assertFullShortPlot();
       await capture('intraday');
       await page.unroute(fourHourBars);
-      await periods.getByRole('button', { name: '日线', exact: true }).tap();
+      await periods.getByRole('button', { name: '日线及以上', exact: true }).tap();
       await chart.getByRole('button', { name: /当前区间 3个月/ }).waitFor();
       await assertFullShortPlot();
       assert.equal(await readout.getAttribute('datetime'), pinnedDate);
@@ -377,7 +380,7 @@ try {
         const bounds = document.querySelector('#asset-detail svg.market-chart__svg')?.getBoundingClientRect();
         return bounds && bounds.height >= minimum && bounds.y + bounds.height <= innerHeight + 1;
       }, minimumVisible);
-      await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+      await page.goto(url.href+'#asset-board', { waitUntil: 'domcontentloaded' });
       await plot.waitFor({ timeout: 20000 });
       await waitForOverview();
     }

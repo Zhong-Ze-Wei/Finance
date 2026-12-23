@@ -46,7 +46,7 @@ try {
     const photo=name=>values.screenshots && page.screenshot({path:join(values.screenshots,`price-level-${width}-${name}.png`),animations:'disabled'});
     const readLevels=()=>page.waitForResponse(response=>refPath(new URL(response.url())),{timeout:30000});
     const inViewport=box=>box && box.x>=0 && box.y>=0 && box.x+box.width<=width+1 && box.y+box.height<=height;
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const market=page.locator('#asset-detail');
     const card=symbol=>page.locator('#watchlist-cards .asset-card').filter({has:page.getByText(symbol,{exact:true})});
     await press(card('BINANCE:BTCUSDT'));

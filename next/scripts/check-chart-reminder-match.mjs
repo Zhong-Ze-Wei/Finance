@@ -66,7 +66,7 @@ try {
         if (allowSave && request.method() === 'PATCH' && path.endsWith(`/rules/${existing.id}`)) return route.continue();
         await route.abort();
       });
-      await page.goto(url.href, { waitUntil: 'commit' });
+      await page.goto(url.href+'#asset-board', { waitUntil: 'commit' });
       const market = page.locator('#asset-detail');
       const card = page.locator('#watchlist-cards .asset-card').filter({ has: page.getByText(btc.instrument.symbol, { exact: true }) });
       if (await card.getAttribute('aria-pressed') !== 'true') await card.click();

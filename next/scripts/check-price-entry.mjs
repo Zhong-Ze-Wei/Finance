@@ -42,7 +42,7 @@ try {
     const focus=async control=>page.waitForFunction(node=>node===document.activeElement,await control.elementHandle());
     const shot=name=>values.screenshots&&page.screenshot({path:join(values.screenshots,`price-entry-${width}-${name}.png`),animations:'disabled'});
     const dashboard=page.waitForResponse(response=>response.ok()&&response.url().includes('/dashboard?view=workspace&initialChart='));
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const data=await (await dashboard).json();
     const chart=page.locator('#asset-detail');
     const plot=chart.locator('svg.market-chart__svg');

@@ -84,7 +84,7 @@ try {
       return route.continue({url:target.href});
     });
     try {
-      await page.goto(new URL('?view=home',url).href,{waitUntil:'commit',timeout:25000});
+      await page.goto(new URL('?view=home#asset-board',url).href,{waitUntil:'commit',timeout:25000});
       const rail = page.locator('#watchlist-cards');
       const card = id=>rail.locator(`[data-layout-id="${id}"]`);
       const chart = page.locator('#asset-detail svg.market-chart__svg');

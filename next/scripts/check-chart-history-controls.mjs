@@ -45,7 +45,7 @@ try {
       if (values.screenshots) await page.screenshot({path:join(values.screenshots,`chart-history-${width}-${name}.png`),animations:'disabled'});
     }
     const waitForOlder = () => page.waitForResponse(response=>olderEndpoint(new URL(response.url())),{timeout:20000});
-    await page.goto(url.href,{waitUntil:'commit',timeout:20000});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit',timeout:20000});
     const card=page.locator('.asset-card').filter({has:page.getByText(symbol,{exact:true})});
     if (touch) await card.tap(); else await card.click();
     const pane=page.locator('#asset-detail');

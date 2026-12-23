@@ -50,7 +50,7 @@ try {
         }
         return route.continue();
       });
-      await page.goto(url.href,{waitUntil:'commit'});
+      await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
       const plot = page.locator('#asset-detail svg.market-chart__svg');
       await plot.waitFor({timeout:20000});
       await page.locator('[data-chart-preview="true"]').waitFor({state:'hidden'});

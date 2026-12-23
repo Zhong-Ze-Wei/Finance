@@ -120,7 +120,10 @@ try {
         });
         await find('.research-qa').waitFor();
         await find('.research-news').waitFor();
-        await page.waitForFunction(h=>document.querySelector('.market-chart__svg').getBoundingClientRect().height<h*.65,original.height);
+        await page.waitForFunction(h=>{
+          const el=document.querySelector('.market-chart__svg'),height=el.getBoundingClientRect().height;
+          return height<h*.65 && Math.abs(height-parseFloat(el.style.height))<.2;
+        },original.height);
         await find('.recent-study--events button').first().waitFor();
         await screen('research');
         for(const side of ['.research-qa','.research-news']){
@@ -245,12 +248,19 @@ try {
           await btn('管理跟踪').waitFor();
         }
         assert.equal(store.list('screenSubscriptions').length,3);
-        await find('.opps-paths button').first().click();
-        await page.getByLabel('搜索方向或产品').fill('光伏');
-        await find('.dir-item').filter({hasText:'光伏'}).first().click();
-        await btn('低费率优先').waitFor();
+        // A sector can leave the low-percentile screen as its price changes.
+        // Pick a broad benchmark with at least four matches on this snapshot.
+        const counts=new Map();
+        for(const r of snapshot.rows)if(r.available && r.benchmark && r.values.med20>=3000 && r.values.fee<=.3)
+          counts.set(r.benchmark,(counts.get(r.benchmark)??0)+1);
+        const [group,total]=[...counts].sort((a,b)=>b[1]-a[1])[0];
+        assert.ok(total>3);
+        await find('.opps-paths button').nth(2).click();
+        await page.getByLabel('搜索方向或产品').fill(group);
+        await find('.dir-item').filter({hasText:group}).first().click();
+        await btn('成交额优先').click();
         await btn('低费率优先').click();
-        await screen('solar');
+        await screen('same-index');
         assert.ok(await find('.opps-more').isVisible());
         await find('.opps-more').click();
         assert.ok(await find('.opps-main').count()>3);

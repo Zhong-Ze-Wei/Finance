@@ -61,7 +61,7 @@ try {
     const capture = name=>values.screenshots && page.screenshot({path:join(values.screenshots,`target-lifecycle-${width}-${name}.png`),animations:'disabled'});
     const press = locator=>touch ? locator.tap() : locator.click();
     const waitForFocus = async locator=>page.waitForFunction(node=>node===document.activeElement,await locator.elementHandle());
-    await page.goto(url.href,{waitUntil:'commit'});
+    await page.goto(url.href+'#asset-board',{waitUntil:'commit'});
     const market=page.locator('#asset-detail');
     const plot=market.locator('svg.market-chart__svg');
     const candle=market.locator('.market-chart__values time');

@@ -71,7 +71,7 @@ try {
       return route.fulfill({body:'Third-party page navigation test',contentType:'text/plain'});
     });
     try {
-      await page.goto(new URL('?view=home',url).href,{waitUntil:'commit',timeout:25000});
+      await page.goto(new URL('?view=home#asset-board',url).href,{waitUntil:'commit',timeout:25000});
       await page.locator('#asset-detail svg.market-chart__svg').waitFor({timeout:25000});
       await page.getByRole('button',{name:'新闻与问答',exact:true}).click();
       const qa = page.getByRole('region',{name:'AI 问答'});
