@@ -86,6 +86,7 @@ try {
       await locate('.ph-start').waitFor();
       await fits();
       assert.equal(await locate('.ph-total').count(),0);
+      assert.equal(await locate('.ph-add-watch').count(),0);
       await enter('000101');
       await fill('持有金额（元）','300');
       await button('亏损').click();await fill('持有盈亏','12');
@@ -144,7 +145,7 @@ try {
       assert.equal(await locate('.ph-row').count(),9);
       assert.deepEqual(await locate('.ph-period dd').allInnerTexts(),['-162.50','-150.00']);
       assert.equal(await locate('.ph-row .asset-sparkline').count(),9);
-      const sizes=width===1440?[[1280,650],[1366,768],[1800,1020],[1940,1104],[1440,900]]:[[width,height]];
+      const sizes=width===1440?[[650,800],[1024,720],[1112,690],[1280,650],[1366,768],[1800,1020],[1940,1104],[1440,900]]:[[width,height]];
       for(const [w,h] of sizes){
         await page.setViewportSize({width:w,height:h});
         await fits();
@@ -170,6 +171,15 @@ try {
       assert.equal(await values.first().innerText(),'75.00');
       await button('持有盈亏').click();
       assert.equal(await values.first().innerText(),'840.00');
+      if(width===844){
+        for(const key of ['profitPercent','impact','change']){
+          await locate('th.ph-'+key+' button').click();
+          assert.equal(await locate('th.ph-'+key).getAttribute('aria-sort'),'descending');
+        }
+        await page.setViewportSize({width:390,height:844});
+        assert.match(await locate('thead .ph-name').innerText(),/涨跌幅 ↓/);
+        await page.setViewportSize({width,height});
+      }
       const nameWidth=()=>locate('thead .ph-name').evaluate(el=>el.getBoundingClientRect().width);
       const collapsed=await nameWidth();
       await locate('.ph-line').last().press('Enter');
@@ -181,6 +191,38 @@ try {
       assert.ok((await values.allInnerTexts()).every(v=>v==='••••'));
       assert.equal(await locate('.ph-qty,.ph-weight i,.ph-profit.is-positive,.ph-profit.is-negative').count(),0);
       assert.ok((await locate('.ph-period dd').allInnerTexts()).every(v=>v==='••••'));
+      assert.ok((await locate('.ph-detail dd').allInnerTexts()).slice(0,6).every(v=>v==='••••'));
+
+      if(width===320 || width===1440){
+        const now=new Date().toISOString();
+        for(const item of [CATALOGUE[1],CATALOGUE[3]]){
+          store.put('instruments',item);
+          store.put('positions',createPosition({quantity:'10',averageCost:'55000',direction:'short',account:'第二账户'},item.id));
+          if(item.currency==='USDT')store.put('quotes',{id:item.id,instrumentId:item.id,price:'123456.78',
+            currency:item.currency,asOf:now,receivedAt:now,quality:'fresh',changePercent:'-10.25',source:'fixture'});
+        }
+        await page.reload();
+        await locate('.ph-caveat').filter({hasText:'1 只暂无报价'}).waitFor();
+        assert.equal(await locate('.ph-row').last().locator('.ph-stamp').count(),0);
+        await button('USDT').click();
+        await locate('.ph-total').filter({hasText:'1,234,567.80'}).waitFor();
+        assert.equal(await locate('.ph-row').count(),1);
+        assert.match(await locate('.ph-cap').innerText(),/多空/);
+        if(width===1440)await page.setViewportSize({width:650,height:800});
+        await fits();
+        for(const field of ['.ph-total','.ph-marketValue .ph-amount','.ph-profit .ph-amount','.ph-row .ph-change']){
+          assert.ok(await locate(field).first().evaluate(el=>{
+            const range=document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().height<=Number.parseFloat(getComputedStyle(el).lineHeight)+2;
+          }),field+' wraps');
+        }
+        await locate('.ph-line').click();
+        assert.match(await locate('.ph-detail').innerText(),/1,234,567.80/);
+        await button('隐藏金额和数量').click();
+        assert.equal(await locate('.ph-amount,.ph-total[data-long]').count(),0);
+        assert.doesNotMatch(await locate('.ph-detail').innerText(),/1,234,567.80/);
+      }
       assert.deepEqual(errors,[]);
       assert.equal(writes.length,3);
       console.log('Passed',width,height);

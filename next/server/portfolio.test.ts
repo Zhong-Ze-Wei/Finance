@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {valueFund} from '../shared/fund.ts';
-import { fundTrend, holdingLines, movements, portfolio } from '../web/portfolio.ts';
+import { fundTrend, holdingLines, movements, portfolio, quoteDay } from '../web/portfolio.ts';
 import { createPosition, positionView } from './domain.ts';
 import { CATALOGUE } from './market.ts';
 
@@ -100,7 +100,9 @@ test('每笔基金的收益率以自身成本为分母，变动与对应净值�
     {...fund,id:'c',totalCost:undefined,profit:null,needsReview:true}]);
   const {groups}=movements(data.rows,2);
   const lines=holdingLines(data.allocations,groups,'impact',false);
-  assert.deepEqual(lines.map(l=>l.row.profitPercent),['-20.00',null,null]);
+  assert.deepEqual(lines.map(l=>l.row.profitPercent),['-20',null,null]);
+  assert.equal(holdingLines(data.allocations,groups,'profitPercent',true)[0].row.id,'a');
+  assert.equal(holdingLines(data.allocations,groups,'profit',true)[0].row.id,'b');
   assert.deepEqual(lines.map(l=>l.move?.value),['10',undefined,undefined]);
   assert.equal(lines[0].move?.day,nav.day);
   assert.equal(lines[0].move?.value,groups[0].total);
@@ -109,4 +111,20 @@ test('每笔基金的收益率以自身成本为分母，变动与对应净值�
   assert.equal(fundTrend({...fund,needsReview:true}),undefined);
   assert.equal(fundTrend({...fund,recent:[nav]}),undefined);
   assert.equal(fundTrend({...fund,recent:rows.slice(1)}),undefined);
+});
+
+test('变动按持仓方向排序，涨跌幅按行情排序，日期采用交易地时区',()=>{
+  const long=held(0),short=held(1,'B',true,true,'short'),missing=held(2);
+  const asOf='2026-11-18T02:30:00Z';
+  Object.assign(long.quote!,{asOf,changePercent:'-2.3'});
+  Object.assign(short.quote!,{asOf,changePercent:'-5'});
+  Object.assign(missing.quote!,{asOf,changePercent:' '});
+  assert.equal(quoteDay(long),'2026-11-18');
+  assert.equal(quoteDay({...long,instrument:{...long.instrument,market:'us'}}),'2026-11-17');
+  const {allocations,rows}=portfolio([missing,long,short],'','');
+  const {groups,unavailable}=movements(rows,2);
+  assert.equal(unavailable,1);
+  assert.deepEqual(holdingLines(allocations,groups,'impact',true).map(l=>l.row),[short,long,missing]);
+  assert.deepEqual(holdingLines(allocations,groups,'change',true).map(l=>l.row),[long,short,missing]);
+  assert.equal(quoteDay({...long,quote:{...long.quote!,asOf:'invalid'}}),undefined);
 });

@@ -88,6 +88,16 @@
 .ph .ph-line small { display:block; margin-top:3px; font-size:clamp(12px,.78vw,14px); }
 .ph-label--warning { color:var(--warning); }
 .ph-row .ph-marketValue b { font-weight:640; font-size:1.06em; }
+.ph-amount { display:block; container-type:inline-size; }
+.ph-abbr { display:none; }
+@container (max-width:6em) {
+  .ph-exact { display:none; }
+  .ph-abbr { display:inline; }
+}
+@container (max-width:7.6em) {
+  .ph-exact[data-wide] { display:none; }
+  .ph-exact[data-wide]+.ph-abbr { display:inline; }
+}
 .ph-row .ph-weight>span { display:flex; align-items:center; justify-content:flex-end; gap:10px; white-space:nowrap; font-size:.92em; }
 .ph-row .ph-weight i { display:block; background:var(--border-soft); height:5px; width:calc(100% - 4.2em); border-radius:4px; overflow:hidden; }
 .ph-row .ph-weight i i { background:var(--accent); }
@@ -158,15 +168,22 @@
   .ph-list th.ph-marketValue,.ph-list th.ph-profit,.ph-list th.ph-price,.ph-list th.ph-profitPercent { width:11.5%; }
   .ph-list th.ph-impact,.ph-list th.ph-change { width:12%; }
 }
+@media(min-width:641px) and (max-width:960px) {
+  .ph-list table { font-size:13px; }
+  .ph-list thead th { font-size:12px; }
+  .ph-list :is(.ph-row,thead) :is(td,th):not(.ph-name) { padding-inline:4px; }
+  .ph-row .ph-change svg { width:12px; margin-right:2px; }
+}
 @media(max-width:780px) {
+  .ph { --ph-gap:8px; }
   .ph-numbers,.ph-numbers:not([data-groups="2"]) { grid-template-columns:1fr 1fr 1.15fr; row-gap:12px; }
   .ph-numbers .ph-period { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; }
   .ph-numbers>div.ph-period { border:none; }
   .ph-numbers .ph-period dd { margin:0; font-size:15px; }
   .ph-list .ph-price { display:none; }
-  .ph-list th.ph-name { width:31.5%; }
-  .ph-list th.ph-profit,.ph-list th.ph-marketValue { width:14%; }
-  .ph-list th.ph-change,.ph-list th.ph-impact { width:13%; }
+  .ph-list th.ph-name { width:28%; }
+  .ph-list th.ph-profitPercent { width:13%; }
+  .ph-list th.ph-profit,.ph-list th.ph-marketValue,.ph-list th.ph-change,.ph-list th.ph-impact { width:14%; }
   .ph-row .ph-name .ph-stamp { display:inline; }
   .ph .ph-manual { display:none; }
   .ph-foot .ph-add-watch { display:inline-flex; flex:none; }
@@ -220,6 +237,8 @@
   .ph-numbers:not([data-groups="2"]) .ph-period { grid-column:1/-1; display:flex; justify-content:space-between; }
   .ph-list .ph-profitPercent,.ph-list .ph-change,.ph-list .ph-impact,.ph-list .ph-caret { display:none; }
   .ph-list .ph-narrow { display:block; font-size:12px; margin-top:3px; }
+  .ph-list .ph-narrow:has(.ph-amount) { display:flex; align-items:center; }
+  .ph-narrow .ph-amount { flex:1; min-width:0; }
   .ph-list thead .ph-narrow { margin-top:0; color:var(--muted); font-weight:450; }
   .ph-list .ph-profit,.ph-list .ph-marketValue { padding:0 4px; }
   .ph-list .ph-profit { padding-right:var(--ph-pad); }

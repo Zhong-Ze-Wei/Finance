@@ -66,13 +66,13 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
   for (const rule of dashboard.rules) if(rule.enabled) alertCounts.set(rule.positionId,(alertCounts.get(rule.positionId)??0)+1);
   function toggle(row:PortfolioRow) {
     if(expanded===row.id)setExpanded('');
-    else reveal(row);
+    else reveal(row,false);
   }
-  function reveal(row:PortfolioRow) {
+  function reveal(row:PortfolioRow,focus=true) {
     setExpanded(row.id);
     requestAnimationFrame(()=>{
       const button=document.getElementById('holding-'+row.id);
-      button?.focus({preventScroll:true});
+      if(focus)button?.focus({preventScroll:true});
       const entry=button?.closest('tbody');
       if(entry)entry.scrollIntoView({block:entry.offsetHeight>window.innerHeight-100?'start':'nearest'});
     });
@@ -85,11 +85,16 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
       {row.holdingSummary ? '成交记录' : row.holdingEnabled===false ? '录持仓' : row.averageCostKnown===false ? '补成本' : '编辑持仓'}
     </button>;
   }
-  function detail(row:PortfolioRow) {
+  function detail(row:PortfolioRow,impact:string|null) {
     const label=status(row);
     const hidden=dashboard.board.hiddenIds.includes(row.id);
     return <div className="ph-detail">
-      <dl><div><dt>持有数量</dt><dd>{hide(quantity(row))}</dd></div>
+      <dl>
+        <div><dt>市值 · {row.instrument.currency}</dt><dd>{money(row.marketValue)}</dd></div>
+        <div><dt>持仓成本</dt><dd>{money(row.costValue)}</dd></div>
+        <div><dt>持有盈亏</dt><dd>{money(row.profit,true)}</dd></div>
+        <div><dt>估算变动</dt><dd>{money(impact,true)}</dd></div>
+        <div><dt>持有数量</dt><dd>{hide(quantity(row))}</dd></div>
         <div><dt>平均成本</dt><dd>{hide(row.averageCostKnown===false?'待补':row.fund?formatNumber(row.averageCost,4):formatPrice(row.averageCost))}</dd></div>
         <div><dt>{row.fund?'单位净值':'最近报价'}</dt><dd>{row.fund?row.fund.nav.value:formatPrice(row.quote?.price)}</dd></div>
         <div><dt>{row.fund?'净值日涨跌':row.instrument.market==='crypto'?'24 小时':'较前收'}</dt><dd className={colorClass(row.quote?.changePercent)}>{row.quote?.changePercent!=null?signed(row.quote.changePercent)+'%':'—'}</dd></div>
@@ -153,7 +158,7 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
               <button type="button" aria-label={masked?'显示金额和数量':'隐藏金额和数量'} aria-pressed={masked} onClick={()=>setMasked(v=>!v)}>
                 {masked?<EyeOff size={16}/>:<Eye size={16}/>}</button>
             </dt>
-            <dd className="ph-total" data-long={String(marketValue).split('.')[0].length>9 || undefined}>{money(marketValue)}</dd>
+            <dd className="ph-total" data-long={(!masked && String(marketValue).split('.')[0].length>9) || undefined}>{money(marketValue)}</dd>
           </div>
           <div className="ph-cost"><dt>持仓成本</dt><dd>{money(data.cost)}</dd></div>
           <div className="ph-gain"><dt>持有盈亏</dt>
@@ -171,7 +176,7 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
           </div>)}
           {!groups.length && <div className="ph-period"><dt>估算变动</dt><dd>暂无可比数据</dd></div>}
         </dl>
-        {(!!missingCost.length || !!pending.length || !!unavailable || groups.length>2) && <div className="ph-caveat">
+        {(!!missingCost.length || !!missingQuote.length || !!pending.length || !!unavailable || groups.length>2) && <div className="ph-caveat">
           {!!missingQuote.length && <p>有 {missingQuote.length} 只暂无报价，市值与盈亏暂不合计。</p>}
           {!!missingCost.length && <button type="button" onClick={e=>openBalance(missingCost[0],e.currentTarget)}>{missingCost.length} 只待补成本<ChevronRight size={14}/></button>}
           {!!pending.length && <button type="button" onClick={()=>reveal(pending[0])}>{pending.length} 只报价或份额待核对<ChevronRight size={14}/></button>}
@@ -182,12 +187,12 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
       <HoldingsTable allocations={allocations} groups={groups} trends={dashboard.trends} masked={masked} money={money}
         status={status} expanded={expanded} onToggle={toggle} detail={detail}/>
     </>}
-    <div className="ph-foot">
-      {!!held.length && <p>{!!estimated.length && estimated.length+' 只按金额估算份额 · '}按当前数量估算价格变动的影响，不含期间交易、费用和分红</p>}
-      {!!watch.length && !!held.length && <button type="button" aria-expanded={showWatch}
+    {!!held.length && <div className="ph-foot">
+      <p>{!!estimated.length && estimated.length+' 只按金额估算份额 · '}按当前数量估算价格变动的影响，不含期间交易、费用和分红</p>
+      {!!watch.length && <button type="button" aria-expanded={showWatch}
         onClick={()=>setShowWatch(v=>!v)}>仅关注 {watch.length}<ChevronDown size={15}/></button>}
       <button type="button" className="ph-add-watch" onClick={e=>onManual(e.currentTarget)}>添加关注</button>
-    </div>
+    </div>}
     {!!watch.length && (!held.length || showWatch) && <section className="ph-watch">
       <div className="ph-section"><h3>仅关注 <span>{watch.length}</span></h3><a href="#asset-board">全部看盘<ArrowUpRight size={15}/></a></div>
       {watch.slice(0,3).map(row=><div key={row.id}><Wallet size={16}/><span><b>{row.instrument.name}</b><small>{symbol(row)} · {row.account}</small></span>{prep(row)}</div>)}

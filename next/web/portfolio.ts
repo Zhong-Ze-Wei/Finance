@@ -8,7 +8,7 @@ type AmountField = 'marketValue' | 'profit' | 'costValue';
 
 function returnPercent(profit:string|null, cost:string|null) {
   return cost!==null && new Amount(cost).gt(0) && profit!==null
-    ? new Amount(profit).div(cost).times(100).toFixed(2) : null;
+    ? new Amount(profit).div(cost).times(100) : null;
 }
 
 function fundRow(fund:FundView) {
@@ -16,7 +16,7 @@ function fundRow(fund:FundView) {
     averageCostKnown:fund.totalCost!==undefined,
     averageCost:fund.totalCost ? new Amount(fund.totalCost).div(fund.units).toDecimalPlaces(8).toFixed() : '0',
     costValue:fund.totalCost??null, marketValue:fund.value, profit:fund.profit,
-    profitPercent:returnPercent(fund.profit,fund.totalCost??null),
+    profitPercent:returnPercent(fund.profit,fund.totalCost??null)?.toFixed()??null,
     quote:{price:fund.nav.value,asOf:fund.nav.day,changePercent:fund.nav.change,quality:'nav' as const},
     instrument:{ name:fund.name,symbol:fund.code,currency:'CNY',market:'nav' as const,type:'fund' as const },
   };
@@ -49,7 +49,7 @@ export function portfolio(positions: PositionView[], account: string, preferredC
     percent: marketValue && new Amount(marketValue).gt(0) && row.marketValue!==null
       ? new Amount(row.marketValue).div(marketValue).mul(100).toNumber() : null,
   })).sort((a,b) => (b.percent ?? 0) - (a.percent ?? 0));
-  const returnRate=returnPercent(profit,cost);
+  const returnRate=returnPercent(profit,cost)?.toFixed(2)??null;
   return { accounts, selected, available, held, watching, currencies, currency, rows, marketValue, cost, profit,
     allocations, returnRate, missingQuote, missingCost, hasShort:rows.some(row=>row.direction==='short') };
 }
@@ -85,7 +85,8 @@ export function movements(rows:PortfolioRow[],threshold:number,
       basis='净值较前一期';
     } else {
       const date=quoteDay(row);
-      if(!date || q.changePercent==null || !Number.isFinite(Number(q.changePercent)) || Number(q.changePercent)<=-100)continue;
+      if(!date || q.changePercent==null || !String(q.changePercent).trim() ||
+        !Number.isFinite(Number(q.changePercent)) || Number(q.changePercent)<=-100)continue;
       percent=q.changePercent;
       value=new Amount(row.marketValue).mul(percent).div(new Amount(100).plus(percent));
       if(row.direction==='short')value=value.negated();
