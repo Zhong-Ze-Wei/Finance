@@ -128,6 +128,59 @@ try {
       await fits();
       await button('隐藏金额和数量').click();
       assert.equal(await locate('.ph-total').innerText(),'••••');
+
+      // Exercise a full ledger, including long names and a second NAV date.
+      for(let i=0;i<6;i++){
+        const code='00020'+i,units=(i+3)*100,offset=i<4?1:2;
+        const anchor={day:day(offset),value:'1.2000',change:'-7.69'};
+        const now=new Date().toISOString();
+        store.put('fundHoldings',{id:'synthetic-'+i,code,account:funds[0].account,version:1,updatedAt:now,
+          name:i===4?'示例中证新兴行业多因子增强指数证券投资基金A':'示例行业指数联接'+i,
+          units:String(units),totalCost:String(i%2?units+300:units),anchor});
+        store.put('fundNav',{id:code,checkedAt:now,rows:[anchor,{day:day(offset+1),value:'1.3000',change:null}]});
+      }
+      await page.reload();
+      await locate('.ph-total').filter({hasText:'4,485.00'}).waitFor();
+      assert.equal(await locate('.ph-row').count(),9);
+      assert.deepEqual(await locate('.ph-period dd').allInnerTexts(),['-162.50','-150.00']);
+      assert.equal(await locate('.ph-row .asset-sparkline').count(),9);
+      const sizes=width===1440?[[1280,650],[1366,768],[1800,1020],[1940,1104],[1440,900]]:[[width,height]];
+      for(const [w,h] of sizes){
+        await page.setViewportSize({width:w,height:h});
+        await fits();
+        const layout=await page.evaluate(()=>{
+          const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+          const nav=document.querySelector('.app-views');
+          const bottom=getComputedStyle(nav).position==='fixed'?rect('.app-views').top:innerHeight;
+          const rows=[...document.querySelectorAll('.ph-row')];
+          return {fraction:rect('.ph-list').width/innerWidth,scroll:document.documentElement.scrollHeight-innerHeight,
+            visible:rows.filter(el=>el.getBoundingClientRect().bottom<=bottom+1).length,
+            clipped:rows.some(el=>[...el.querySelectorAll('button,td')].some(cell=>cell.scrollWidth>cell.clientWidth+1))};
+        });
+        assert.equal(layout.clipped,false);
+        if(w>=1024) {
+          assert.ok(layout.fraction>=.94,'Wide screen gutters');
+          assert.ok(layout.scroll<=1,`Unexpected page scroll at ${w}×${h}: ${layout.scroll}`);
+        }
+        if(w>=1024 || w===390)assert.equal(layout.visible,9,`Last holding outside ${w}×${h}`);
+      }
+      const values=locate('.ph-row .ph-marketValue b');
+      assert.equal(await values.first().innerText(),'960.00');
+      await button('市值').click();
+      assert.equal(await values.first().innerText(),'75.00');
+      await button('持有盈亏').click();
+      assert.equal(await values.first().innerText(),'840.00');
+      const nameWidth=()=>locate('thead .ph-name').evaluate(el=>el.getBoundingClientRect().width);
+      const collapsed=await nameWidth();
+      await locate('.ph-line').last().press('Enter');
+      await locate('.ph-detail').waitFor();
+      await fits();
+      assert.ok(Math.abs(await nameWidth()-collapsed)<2,'Expanding a holding shifted the name column');
+      assert.ok(await locate('.ph-detail').evaluate(el=>el.clientWidth>=el.closest('table').clientWidth-2));
+      await button('隐藏金额和数量').click();
+      assert.ok((await values.allInnerTexts()).every(v=>v==='••••'));
+      assert.equal(await locate('.ph-qty,.ph-weight i,.ph-profit.is-positive,.ph-profit.is-negative').count(),0);
+      assert.ok((await locate('.ph-period dd').allInnerTexts()).every(v=>v==='••••'));
       assert.deepEqual(errors,[]);
       assert.equal(writes.length,3);
       console.log('Passed',width,height);

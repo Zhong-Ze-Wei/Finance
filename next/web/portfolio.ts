@@ -1,16 +1,22 @@
 import { Decimal } from 'decimal.js';
-import type { PositionView } from '../shared/contracts.ts';
+import type { AssetTrend, PositionView } from '../shared/contracts.ts';
 import type { FundView } from '../shared/fund.ts';
 import { hasOpenHolding } from '../shared/holding.ts';
 
 const Amount = Decimal.clone({ precision: 96 });
 type AmountField = 'marketValue' | 'profit' | 'costValue';
 
+function returnPercent(profit:string|null, cost:string|null) {
+  return cost!==null && new Amount(cost).gt(0) && profit!==null
+    ? new Amount(profit).div(cost).times(100).toFixed(2) : null;
+}
+
 function fundRow(fund:FundView) {
   return { id:fund.id, account:fund.account, fund, quantity:fund.units, direction:'long' as const,
     averageCostKnown:fund.totalCost!==undefined,
     averageCost:fund.totalCost ? new Amount(fund.totalCost).div(fund.units).toDecimalPlaces(8).toFixed() : '0',
     costValue:fund.totalCost??null, marketValue:fund.value, profit:fund.profit,
+    profitPercent:returnPercent(fund.profit,fund.totalCost??null),
     quote:{price:fund.nav.value,asOf:fund.nav.day,changePercent:fund.nav.change,quality:'nav' as const},
     instrument:{ name:fund.name,symbol:fund.code,currency:'CNY',market:'nav' as const,type:'fund' as const },
   };
@@ -43,10 +49,16 @@ export function portfolio(positions: PositionView[], account: string, preferredC
     percent: marketValue && new Amount(marketValue).gt(0) && row.marketValue!==null
       ? new Amount(row.marketValue).div(marketValue).mul(100).toNumber() : null,
   })).sort((a,b) => (b.percent ?? 0) - (a.percent ?? 0));
-  const returnRate=cost!==null && new Amount(cost).gt(0) && profit!==null
-    ? new Amount(profit).div(cost).times(100).toFixed(2) : null;
+  const returnRate=returnPercent(profit,cost);
   return { accounts, selected, available, held, watching, currencies, currency, rows, marketValue, cost, profit,
     allocations, returnRate, missingQuote, missingCost, hasShort:rows.some(row=>row.direction==='short') };
+}
+
+export function quoteDay(row:PortfolioRow) {
+  if(row.fund)return row.fund.nav.day;
+  if(!row.quote || !Number.isFinite(Date.parse(row.quote.asOf)))return;
+  const zone=row.instrument.market==='us'?'America/New_York':'Asia/Shanghai';
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:zone}).format(new Date(row.quote.asOf));
 }
 
 // Estimate the impact of a price change with the current number of units.
@@ -72,14 +84,13 @@ export function movements(rows:PortfolioRow[],threshold:number,
       day=nav.day;
       basis='净值较前一期';
     } else {
-      if(q.changePercent==null || !Number.isFinite(Number(q.changePercent)) || Number(q.changePercent)<=-100 ||
-        !Number.isFinite(Date.parse(q.asOf)))continue;
+      const date=quoteDay(row);
+      if(!date || q.changePercent==null || !Number.isFinite(Number(q.changePercent)) || Number(q.changePercent)<=-100)continue;
       percent=q.changePercent;
       value=new Amount(row.marketValue).mul(percent).div(new Amount(100).plus(percent));
       if(row.direction==='short')value=value.negated();
       const crypto=row.instrument.market==='crypto';
-      const zone=row.instrument.market==='us'?'America/New_York':'Asia/Shanghai';
-      day=new Intl.DateTimeFormat('sv-SE',{timeZone:zone}).format(new Date(q.asOf));
+      day=date;
       basis=crypto?'近 24 小时':row.instrument.market==='us'?'美股较前收':
         row.instrument.market==='hk'?'港股较前收':'场内较前收';
     }
@@ -95,4 +106,42 @@ export function movements(rows:PortfolioRow[],threshold:number,
   for(const group of ordered)group.items.sort((a,b)=>Math.abs(Number(b.value))-Math.abs(Number(a.value)));
   const alerts=ordered.flatMap(g=>g.items.filter(m=>m.triggered));
   return {groups:ordered,alerts,unavailable:rows.length-ordered.reduce((n,g)=>n+g.items.length,0)};
+}
+
+export type HoldingSort = 'marketValue' | 'profit' | 'profitPercent' | 'impact' | 'change';
+
+export function holdingLines(allocations: ReturnType<typeof portfolio>['allocations'], groups: MovementGroup[],
+  sort: HoldingSort, descending: boolean) {
+  // Reuse the same entries as the headline amounts. An absent comparison is never a zero.
+  const moves = new Map(groups.flatMap(group => group.items.map(move => [move.row, { ...move, day:group.day }] as const)));
+  return allocations.map(({row,percent}) => {
+    const move=moves.get(row);
+    const order=sort==='impact' ? move?.value : sort==='change' ? move?.percent : row[sort];
+    return {row,percent,move,order};
+  }).sort((a,b) => {
+    if(a.order==null || b.order==null)return Number(a.order==null)-Number(b.order==null);
+    return new Amount(a.order).cmp(b.order)*(descending?-1:1);
+  });
+}
+
+export function fundTrend(fund: FundView): AssetTrend | undefined {
+  const {nav,recent,needsReview}=fund;
+  if(needsReview || recent[0]?.day!==nav.day)return;
+  // Keep the post-event series only. Raw, unadjusted NAV can jump on a distribution.
+  const event=recent.findIndex(point=>point.event);
+  const points=recent.slice(0,event<0 ? recent.length : event+1).reverse();
+  if(points.length<2)return;
+  return {from:points[0].day,to:nav.day,values:points.map(point=>point.value)};
+}
+
+export function symbol(row:PortfolioRow) {
+  return row.instrument.symbol.split(':').at(-1);
+}
+
+export function quantity(row:PortfolioRow,compact=false) {
+  if(row.fund?.amount)return '约 '+Number(row.quantity).toLocaleString('zh-CN',{maximumFractionDigits:compact?2:4})+' 份';
+  const unit = row.instrument.type==='stock' ? '股' : row.instrument.type==='crypto'
+    ? row.instrument.priceId.split('-')[0] : '份';
+  const [integer,fraction]=row.quantity.split('.');
+  return integer.replace(/\B(?=(\d{3})+(?!\d))/g,',') + (fraction ? '.'+fraction : '') + ' '+unit;
 }

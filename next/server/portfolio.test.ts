@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {valueFund} from '../shared/fund.ts';
-import { movements, portfolio } from '../web/portfolio.ts';
+import { fundTrend, holdingLines, movements, portfolio } from '../web/portfolio.ts';
 import { createPosition, positionView } from './domain.ts';
 import { CATALOGUE } from './market.ts';
 
@@ -79,4 +79,34 @@ test('正常休市可回看前收，全部账户提醒跨筛选与币种且不�
   assert.equal(paused.alerts.length,2);
   assert.deepEqual(paused.groups.map(g=>[g.currency,g.total]),[['CNY','-0.12'],['USDT','-0.12']]);
   assert.deepEqual(movements(view.available,2,row=>row.account!=='A').alerts.map(a=>a.row.account),['B']);
+});
+
+test('明细排序按有符号金额比较，成本未知和无报价都排在最后',()=>{
+  const gain={...held(0),profit:'9.19',marketValue:'200.01'};
+  const loss={...held(1),profit:'-11.17',marketValue:'200.02'};
+  const unknown=held(2,'B',false,false);
+  const {allocations}=portfolio([unknown,gain,loss],'','');
+  assert.deepEqual(holdingLines(allocations,[],'profit',true).map(l=>l.row),[gain,loss,unknown]);
+  assert.deepEqual(holdingLines(allocations,[],'profit',false).map(l=>l.row),[loss,gain,unknown]);
+  assert.deepEqual(holdingLines(allocations,[],'marketValue',true).map(l=>l.row),[loss,gain,unknown]);
+});
+
+test('每笔基金的收益率以自身成本为分母，变动与对应净值日的汇总一致',()=>{
+  const nav={day:'2026-11-16',value:'1.2',change:null};
+  const rows=[nav,{...nav,day:'2026-11-15',value:'1.1'},{...nav,day:'2026-11-14',value:'1'}];
+  const fund=valueFund({id:'a',account:'A',code:'000001',name:'示例',units:'100',anchor:nav,totalCost:'150',
+    version:1,updatedAt:nav.day},{id:'000001',checkedAt:nav.day,rows});
+  const data=portfolio([],'','',[fund,{...fund,id:'b',totalCost:'0',profit:'120',failedAt:nav.day},
+    {...fund,id:'c',totalCost:undefined,profit:null,needsReview:true}]);
+  const {groups}=movements(data.rows,2);
+  const lines=holdingLines(data.allocations,groups,'impact',false);
+  assert.deepEqual(lines.map(l=>l.row.profitPercent),['-20.00',null,null]);
+  assert.deepEqual(lines.map(l=>l.move?.value),['10',undefined,undefined]);
+  assert.equal(lines[0].move?.day,nav.day);
+  assert.equal(lines[0].move?.value,groups[0].total);
+  assert.deepEqual(fundTrend(fund),{from:'2026-11-14',to:nav.day,values:['1','1.1','1.2']});
+  assert.deepEqual(fundTrend({...fund,recent:[nav,{...rows[1],event:true},rows[2]]})?.values,['1.1','1.2']);
+  assert.equal(fundTrend({...fund,needsReview:true}),undefined);
+  assert.equal(fundTrend({...fund,recent:[nav]}),undefined);
+  assert.equal(fundTrend({...fund,recent:rows.slice(1)}),undefined);
 });
