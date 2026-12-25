@@ -6,6 +6,7 @@ import './studio.css';
 import './workspace.css';
 import './market-pages.css';
 import './portfolio.css';
+import './portfolio-views.css';
 
 // Every section starts at its own heading, including after reading a long answer.
 window.history.scrollRestoration = 'manual';

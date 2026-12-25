@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { ArrowLeft, Check, ChevronDown, FileSpreadsheet, LoaderCircle, Pencil, Plus, Search, ShieldCheck, Trash2, ChevronRight, Copy } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Check, ChevronDown, FileSpreadsheet, LoaderCircle, Pencil, Plus, Search, ShieldCheck, Trash2, ChevronRight, Copy } from 'lucide-react';
 import type { AssetSearchResult, Dashboard } from '../shared/contracts.ts';
 import type { ImportReceipt, PricedFund } from '../shared/holding-import.ts';
 import { canRecordHolding } from '../shared/holding.ts';
@@ -18,6 +18,7 @@ type Props={
   account:string;
   id?:string;
   onManual:(button:HTMLButtonElement)=>void;
+  onTrade?:()=>void;
   onClose:()=>void;
   onSaved:(receipt:ImportReceipt,account:string,currency:string)=>void;
 };
@@ -25,7 +26,7 @@ type Props={
 const fresh=():Draft=>({query:'',input:'amount',value:'',checked:true});
 const message=(err:unknown)=>err instanceof Error ? err.message : '无法读取，请检查内容后重试。';
 
-export default function ImportHoldings({dashboard,account,id,onManual,onClose,onSaved}:Props) {
+export default function ImportHoldings({dashboard,account,id,onManual,onTrade,onClose,onSaved}:Props) {
   // Freeze the reviewed records, including their versions, across dashboard polls.
   const [base]=useState(dashboard);
   const original=base.fundHoldings?.find(v=>v.id===id);
@@ -234,6 +235,9 @@ export default function ImportHoldings({dashboard,account,id,onManual,onClose,on
             {searching?'查询中…':'将这个名称或代码发到行情搜索'}<ChevronRight size={16}/></button>
         </> : <>
           <p className="hi-explain">选好资产后，可以填成本价、买入日或当前盈亏。暂时不知道成本也可以先记录。</p>
+          {onTrade && <div className="hi-actions">
+            <button type="button" onClick={()=>{onClose();onTrade();}}><ArrowLeftRight size={20}/><span>记一笔买卖<small>给已有基金加仓、减仓或清仓</small></span><ChevronRight size={17}/></button>
+          </div>}
           {!!watching.length && <div className="hi-watching"><h3>从我的关注录入</h3>
             <div className="hi-results">{watching.map(({id,instrument,account})=>
               <button type="button" key={id} onClick={()=>{

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { Check, MoonStar, Sun, Trees } from 'lucide-react';
 import type { AccountViewer, ThemeId } from '../shared/accounts.ts';
 export const themes = [
@@ -12,7 +12,7 @@ function subscribe(notify:()=>void) { window.addEventListener('finance:theme',no
 export function useTheme(viewer?:AccountViewer, loggedOut=false, pending:ThemeId|null=null) {
  const legacy=useSyncExternalStore(subscribe,current,()=>'midnight' as ThemeId);
  const theme=loggedOut?'midnight':pending??viewer?.theme??(viewer?.role==='member'?'midnight':legacy);
- useEffect(()=>{document.documentElement.dataset.theme=theme;},[theme]);
+ useLayoutEffect(()=>{document.documentElement.dataset.theme=theme;},[theme]);
  return theme;
 }
 export function saveLocalTheme(theme:ThemeId) {

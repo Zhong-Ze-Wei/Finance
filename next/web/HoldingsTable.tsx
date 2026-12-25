@@ -24,6 +24,7 @@ const compactAmount=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumSig
 
 export default function HoldingsTable({allocations,groups,trends,masked,money,status,expanded,onToggle,detail}:Props) {
   const [sort,setSort]=useState<HoldingSort>('marketValue');
+  const [metric,selectMetric]=useState('amounts');
   const [descending,setDescending]=useState(true);
   const lines=holdingLines(allocations,groups,sort,descending);
   const multipleAccounts=new Set(lines.map(({row})=>row.account)).size>1;
@@ -51,11 +52,15 @@ export default function HoldingsTable({allocations,groups,trends,masked,money,st
     </th>;
   }
 
-  return <section className="ph-list" aria-label="持仓明细">
+  return <section className="ph-list" aria-label="持仓明细" data-metric={metric}>
+    <div className="pf-mobile-metrics" role="group" aria-label="明细指标">
+      {[['amounts','持有'],['profit','盈亏'],['changes','最近一期']].map(([id,label])=>
+        <button key={id} type="button" aria-pressed={metric===id} onClick={()=>selectMetric(id)}>{label}</button>)}
+    </div>
     <table aria-label="持仓明细">
       <thead><tr>
         <th scope="col" className="ph-name">资产名称 <span>{lines.length}</span>
-          {sort!=='marketValue' && sort!=='profit' && <small className="ph-narrow">{columns[sort]} {descending?'↓':'↑'}</small>}
+          {sort!=='marketValue' && <small className="pf-sorted">{columns[sort]} {descending?'↓':'↑'}</small>}
         </th>
         {header('marketValue','impact')}
         <th scope="col" className="ph-weight">占比</th>

@@ -65,7 +65,7 @@ export function NotificationCenter({dashboard,onClose,onOpenEvent,onOpenReport,d
     <details className="records-filters">
       <summary><SlidersHorizontal size={16}/>筛选记录{filtersActive && <small>已筛选</small>}</summary>
       <div className="records-views segmented" role="group" aria-label="阅读状态">{([['inbox','收件箱'],['unread','未读'],['archived','已归档'],['all','全部记录']] as const).map(([id,label])=><button key={id} aria-pressed={view===id} className={view===id?'is-active':''} onClick={()=>{setView(id);setCursors([null]);}}>{label}</button>)}</div>
-      {filter!=='test' && <div className="segmented" role="group" aria-label="记录类型">{([['activity','全部'],['rule','规则'],['report','报告'],['external','接口']] as const).map(([id,name])=><button key={id} aria-pressed={filter===id} className={filter===id?'is-active':''} onClick={()=>changeFilter(id)}>{name}</button>)}</div>}
+      {filter!=='test' && <div className="segmented" role="group" aria-label="记录类型">{([['activity','全部'],['rule','规则'],['index','指数点位'],['report','报告'],['external','接口']] as const).map(([id,name])=><button key={id} aria-pressed={filter===id} className={filter===id?'is-active':''} onClick={()=>changeFilter(id)}>{name}</button>)}</div>}
     </details>
     <p className="records-status" ref={status} tabIndex={-1} role="status">{current.loading?'正在读取记录…':current.error?'读取未完成，请重试'
       : hasPages ? `第 ${cursors.length} 页 · 本页 ${current.events.length} 条` : `${current.events.length} 条记录`}</p>
@@ -77,7 +77,7 @@ export function NotificationCenter({dashboard,onClose,onOpenEvent,onOpenReport,d
         <span className="event-card__icon" aria-hidden="true">{event.kind==='report'?<BookOpen size={18}/>:event.kind==='test'?<Send size={18}/>:<BellRing size={18}/>}</span>
         <div className="event-card__copy">
           <div><h3>{!current.views?.find(item=>item.id===event.id)?.read && <span className="event-unread" aria-label="未读"/>}{event.title}</h3>
-            <time dateTime={event.occurredAt}>{event.kind==='external' && '接口通知 · '}{dateTime(event.occurredAt)}</time></div>
+            <time dateTime={event.occurredAt}>{event.kind==='external' && '接口通知 · '}{event.kind==='index' && '指数点位 · '}{dateTime(event.occurredAt)}</time></div>
           {!issues && <p>{event.body.slice(0,140)}</p>}
           <div className="tags">{deliveries.map(delivery=>{
             const channel = dashboard.channels.find(channel=>channel.id===delivery.channelId);

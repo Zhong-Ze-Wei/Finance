@@ -140,9 +140,38 @@ export function symbol(row:PortfolioRow) {
 }
 
 export function quantity(row:PortfolioRow,compact=false) {
-  if(row.fund?.amount)return '约 '+Number(row.quantity).toLocaleString('zh-CN',{maximumFractionDigits:compact?2:4})+' 份';
+  if(row.fund?.amount || row.fund?.estimatedTrade)return '约 '+Number(row.quantity).toLocaleString('zh-CN',{maximumFractionDigits:compact?2:4})+' 份';
   const unit = row.instrument.type==='stock' ? '股' : row.instrument.type==='crypto'
     ? row.instrument.priceId.split('-')[0] : '份';
   const [integer,fraction]=row.quantity.split('.');
   return integer.replace(/\B(?=(\d{3})+(?!\d))/g,',') + (fraction ? '.'+fraction : '') + ' '+unit;
+}
+
+export type CurvePoint={day:string;value:string;base?:string;opening?:boolean};
+// A scenario with today's units throughout. Use only published NAVs on or
+// before each day, never use a future print or bridge an ex-distribution jump.
+export function holdingsReplay(rows:PortfolioRow[]):CurvePoint[] {
+  const series=rows.map(row=>{
+    const f=row.fund;
+    if(!f || f.failedAt || f.needsReview || f.recent[0]?.day!==f.nav.day)return [];
+    const stop=f.recent.findIndex(r=>r.event);
+    return f.recent.slice(0,stop===-1?undefined:stop+1);
+  });
+  if(!series.length || series.some(s=>s.length<2))return [];
+  const days=[...new Set(series.flatMap(s=>s.map(r=>r.day)))].sort();
+  const points:CurvePoint[]=[];
+  for(const day of days) {
+    let value=new Amount(0);
+    for(let i=0;i<rows.length;i++) {
+      const item=series[i].find(r=>r.day<=day);
+      if(!item || Date.parse(day)-Date.parse(item.day)>7*86400000) {
+        points.length=0;
+        value=new Amount(-1);
+        break;
+      }
+      value=value.plus(new Amount(rows[i].quantity).times(item.value).toDecimalPlaces(2));
+    }
+    if(value.gte(0))points.push({day,value:value.toFixed()});
+  }
+  return points.length>=2 ? points : [];
 }

@@ -12,10 +12,13 @@ import ChannelConnection, { checkEmailChannel, testChannel, type AccountCheck } 
 import type { ChannelTest } from './channel-test.ts';
 import Observations from './Observations.tsx';
 import AccountSettings from './AccountSettings.tsx';
+import { DisplaySettings } from './PortfolioDisplay.tsx';
+import { PanelsTopLeft } from 'lucide-react';
 
-export type SettingsTab = 'channels' | 'ai' | 'news' | 'background' | 'data' | 'account';
+export type SettingsTab = 'display' | 'channels' | 'ai' | 'news' | 'background' | 'data' | 'account';
 
 const groups = [
+  ['display', '首页显示', PanelsTopLeft],
   ['channels', '通知渠道', Mail], ['ai', 'AI 搜索', Sparkles], ['news', '新闻', Newspaper],
   ['background', '后台与报告', Clock3], ['data', '数据与诊断', Server], ['account', '账户', UserRound],
 ] as const;
@@ -148,6 +151,7 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
       {visibleGroups.map(([key, label, Icon]) => <button type="button" key={key} id={`${id}-${key}`} role="tab" tabIndex={tab===key?0:-1} aria-selected={tab===key} aria-controls={`${id}-panel`} onClick={()=>selectTab(key)}><Icon size={16} aria-hidden="true"/>{label}</button>)}
     </div>
     <div className="settings__body" ref={content} id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-${tab}`} tabIndex={0}>
+    {tab==='display' && <DisplaySettings viewer={dashboard.viewer?.id}/>}
     <section hidden={tab !== 'channels'} className="settings__section channel-workspace" aria-labelledby="channels-title">
       <div className="channel-workspace__header"><h2 id="channels-title">通知渠道</h2><div className="channel-workspace__actions">
         <button className="button" onClick={event=>enter(event.currentTarget,()=>setChannelModal('new'))}><Plus size={16} />添加渠道</button>

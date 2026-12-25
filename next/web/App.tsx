@@ -163,7 +163,7 @@ export default function App() {
   const [accountFilter,setAccountFilter]=useState('');
   const [currencyFilter,setCurrencyFilter]=useState('');
   const [movementOpen,setMovementOpen]=useState(false);
-  const [importing,setImporting]=useState<{id?:string}|null>(null);
+  const [importing,setImporting]=useState<{id?:string;toTrade?:()=>void}|null>(null);
   useEffect(()=>{
     const follow=()=>{setPage(section());setMovementOpen(false);setImporting(null);window.scrollTo({top:0,behavior:'instant'});};
     window.addEventListener('hashchange',follow);
@@ -883,20 +883,20 @@ export default function App() {
           if(home && !failures && ((dashboard.fundHoldings?.length??0)>0 || dashboard.positions.some(hasOpenHolding)))setMovementOpen(true);
           else showReminderView(failures?'records':'rules','issues');}}><Bell size={17}/><span>提醒</span>{failures>0&&<span className="count count--danger" aria-hidden="true">{failures}</span>}</button>
         <button className="button button--icon button--ghost" aria-label="切换主题与外观" title="界面主题" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setThemeOpen(true);}}><Palette size={17}/></button>
-        <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}><Settings2 size={18}/></button>
+        <button className="button button--icon button--ghost" aria-label="设置" title="设置" aria-haspopup="dialog" onPointerEnter={()=>void loadSettings().catch(()=>{})} onClick={event=>{event.currentTarget.focus({preventScroll:true});setSettingsOpen(home?'display':'channels');}}><Settings2 size={18}/></button>
       </div>
     </header>
     {dashboard.previewDay&&<div className="market-preview-badge" role="status">本机预览 · {dashboard.previewDay} 收盘 · 独立数据，不会发信</div>}
     {home && !dashboard.settings.demoMode
-      ? <PortfolioHome key={dashboard.viewer?.id??'owner'} dashboard={dashboard} notices={notices}
+      ? <PortfolioHome key={dashboard.viewer?.id??'owner'} dashboard={dashboard} notices={notices} notify={notify}
           movementOpen={movementOpen} setMovementOpen={setMovementOpen}
           onReload={()=>void load()} onMovementSaved={movement=>{
             dashboardRequest.current.invalidate();
             setDashboard(prev=>prev && prev.viewer?.id===dashboard.viewer?.id?{...prev,movement}:prev);
           }}
-          onReminderRules={()=>showReminderView('rules','issues')}
+          onReminderRules={(records)=>showReminderView(records?'records':'rules',failures?'issues':'inbox')}
           account={accountFilter} onAccount={setAccountFilter} currency={currencyFilter} onCurrency={setCurrencyFilter}
-          onImport={id=>{setToast(null);setImporting({id});}} onRemoveFund={removeFund} onManual={manualHolding}
+          onImport={(id,toTrade)=>{setToast(null);setImporting({id,toTrade});}} onRemoveFund={removeFund} onManual={manualHolding}
           onEdit={(row,button)=>row.holdingSummary ? openHoldingLedger(row.id,button) : openHoldingEditor(row,button)}
           onRules={row=>setRuleListPositionId(row.id)} onChart={toMarket}
           quoteStatus={row=>cardQuoteStatus(row.quote?.quality,marketHealthById.get(row.instrumentId),quotePause(row),pendingFirstQuotes.has(row.instrumentId))}/>
@@ -1073,6 +1073,7 @@ ${sourceError}`} />}
       onClose={closeRuleDelivery} onSaved={saveRuleDelivery} onChannelSaved={applySavedChannel} onRead={load}/>}
     {importing && home && <DeferredPanelBoundary><Suspense fallback={<div className="workspace-opening" role="status">正在打开录入…</div>}>
       <ImportHoldings key={dashboard.viewer?.id??'owner'} dashboard={dashboard} id={importing.id} account={entryAccount}
+        onTrade={importing.toTrade}
         onManual={manualHolding} onClose={()=>setImporting(null)} onSaved={(receipt,account,currency)=>{
           setImporting(null);setAccountFilter(account);setCurrencyFilter(currency);
           notify('已保存 '+(receipt.added+receipt.changed)+' 笔持仓。');

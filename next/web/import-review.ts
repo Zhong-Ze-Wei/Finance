@@ -15,10 +15,11 @@ export interface Draft extends Capture {
   requiredCost?:boolean;
 }
 export function editingFund(row:FundView):Draft {
+  const byAmount=!!row.amount || row.estimatedTrade===true;
   return {
     query:row.code,pick:{kind:'fund',name:row.name,code:row.code},category:'fund',
-    value:row.amount?row.value:row.units,input:row.amount?'amount':'units',
-    day:row.amount?row.nav.day:undefined,costType:row.totalCost!==undefined?'total':undefined,cost:row.totalCost,
+    value:byAmount?row.value:row.units,input:byAmount?'amount':'units',
+    day:byAmount?row.nav.day:undefined,costType:row.totalCost!==undefined?'total':undefined,cost:row.totalCost,
     checked:true,update:true,requiredCost:row.totalCost!==undefined,
   };
 }

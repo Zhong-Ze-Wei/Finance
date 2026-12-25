@@ -10,19 +10,23 @@ type Props={
   changes:ReturnType<typeof movements>;
   onClose:()=>void;
   onDetail:(row:PortfolioRow)=>void;
-  onRules:()=>void;
+  onRules:(records?:boolean)=>void;
+  plans:import('../shared/index-plans.ts').IndexPlan[];
+  onLevels:()=>void;
   onReload:()=>void;
   onSaved:(preferences:MovementPreferences)=>void;
   money:(value:string,sign?:boolean)=>string;
   masked:boolean;
 };
 
-export default function MovementPanel({preferences,changes,onClose,onDetail,onRules,onSaved,onReload,money,masked}:Props){
+export default function MovementPanel({preferences,changes,onClose,onDetail,onRules,plans,onLevels,onSaved,onReload,money,masked}:Props){
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const busy=useRef(false);
   const {groups,alerts,unavailable}=changes;
   const threshold=preferences.threshold;
+  const monitoring=plans.flatMap(plan=>plan.enabled?plan.levels:[]).filter(l=>!l.hit).length;
+  const hits=plans.flatMap(plan=>plan.levels).filter(l=>l.hit).length;
   async function save(next:number) {
     if(busy.current || threshold===next)return;
     setSaving(true);busy.current=true;setError('');
@@ -49,6 +53,12 @@ export default function MovementPanel({preferences,changes,onClose,onDetail,onRu
         {error && <p role="alert">{error}</p>}
       </details>
     </div>
+    <div className="pf-monitor-links">
+      <button type="button" onClick={onLevels}>
+        <span>指数点位提醒<small>{plans.length?monitoring+' 档监测中 · '+hits+' 档已到达':'预览持仓指数，设置到点邮件'}</small></span><ChevronRight size={16}/>
+      </button>
+      {!!plans.length && <button type="button" onClick={()=>onRules(true)}>触发记录<ChevronRight size={16}/></button>}
+    </div>
     {groups.map(group=><section className="pm-group" key={group.key}>
       <div><span><b>{group.basis}</b><small>{group.day} · {group.currency} · {group.items.length} 笔</small></span>
         <strong className={masked?'':colorClass(group.total)}>{money(group.total,true)}</strong></div>
@@ -61,6 +71,6 @@ export default function MovementPanel({preferences,changes,onClose,onDetail,onRu
       </button>)}
     </section>)}
     {unavailable>0 && <p>{unavailable} 笔暂时缺少可比报价或需核对，未计入以上变动。</p>}
-    <button type="button" className="pm-rules" onClick={onRules}>行情提醒规则与投递记录<ChevronRight size={16}/></button>
+    <button type="button" className="pm-rules" onClick={()=>onRules()}>行情提醒规则与投递记录<ChevronRight size={16}/></button>
   </Modal>;
 }

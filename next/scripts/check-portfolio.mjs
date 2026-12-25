@@ -84,6 +84,7 @@ try {
       await locate('.login input[type=password]').fill(token);
       await locate('.login button[type=submit],.login .button--primary').first().click();
       await locate('.ph-start').waitFor();
+      await locate('.pf-switch button').filter({hasText:'明细'}).click();
       await fits();
       assert.equal(await locate('.ph-total').count(),0);
       assert.equal(await locate('.ph-add-watch').count(),0);
@@ -169,7 +170,9 @@ try {
       assert.equal(await values.first().innerText(),'960.00');
       await button('市值').click();
       assert.equal(await values.first().innerText(),'75.00');
+      if(page.viewportSize().width<=640)await button('盈亏').click();
       await button('持有盈亏').click();
+      if(page.viewportSize().width<=640)await button('持有').click();
       assert.equal(await values.first().innerText(),'840.00');
       if(width===844){
         for(const key of ['profitPercent','impact','change']){
