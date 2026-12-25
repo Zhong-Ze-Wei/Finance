@@ -113,7 +113,7 @@ function recordSecurity(store:StoreLike,account:string,row:BalanceInput,at:Date,
 // Lookups finish before the transaction. Recheck membership and versions inside
 // the synchronous write so a second tab can never silently replace a balance.
 export async function importBalances(store:StoreLike,service:ReturnType<typeof fundService>,
-  plan:ImportPlan,now:()=>Date,reconcile:Reconcile,active=()=>true):Promise<ImportReceipt> {
+  plan:ImportPlan,now:()=>Date,reconcile:Reconcile,active=()=>true,capture?:()=>void):Promise<ImportReceipt> {
   const account=textField(plan?.account,'账户',80);
   if(!Array.isArray(plan?.rows)||!plan.rows.length||plan.rows.length>40)throw new AppError('一次可确认 1 至 40 条记录。');
   const seen=new Set<string>();
@@ -140,6 +140,7 @@ export async function importBalances(store:StoreLike,service:ReturnType<typeof f
   if(!active())throw new AppError('工作区已停用。',403);
   return store.transaction(()=>{
     const at=now();
+    capture?.();
     const result:ImportReceipt={added:0,changed:0,ids:[]};
     for(const row of plan.rows) {
       const balance=row.kind==='fund' ? recordFund(store,account,row,prices.get(row.code)!,at,anchors.get(row.code))
@@ -148,6 +149,7 @@ export async function importBalances(store:StoreLike,service:ReturnType<typeof f
       if(row.replace)result.changed++;else result.added++;
     }
     if(store.list('positions').length>100 || store.list('fundHoldings').length>100)throw new AppError('持仓数量超出限额，本次均未保存。');
+    capture?.();
     return result;
   });
 }

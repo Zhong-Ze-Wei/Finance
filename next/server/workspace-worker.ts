@@ -7,7 +7,8 @@ import type { Store } from './store.ts';
 export function createWorkspaceWorker(store: Store, services: ReturnType<typeof createApplication>, active = () => true) {
   const owner = randomUUID();
   let navTask:Promise<void>|undefined;
-  let lastNavAt=0;
+  let indexTask:Promise<void>|undefined,lastIndexAt=0;
+  let lastNavAt=0,lastSnapshotAt=0;
   let ticking=false, delivering=false, stopping=false, lastNewsAt=0, lastScreenAt=0;
   let marketTask:Promise<void>=Promise.resolve(), deliveryTask:Promise<void>=Promise.resolve(), newsTask:Promise<unknown>=Promise.resolve();
 
@@ -20,6 +21,10 @@ export function createWorkspaceWorker(store: Store, services: ReturnType<typeof 
       if (!last || Date.now()-Date.parse(last.at)>=settings.pollSeconds*1000) await services.engine.poll();
       else await services.engine.pollFirstQuotes();
       if (!active()) return;
+      if(!stopping && !getSettings(store).demoMode && Date.now()-lastSnapshotAt>=300_000) {
+        lastSnapshotAt=Date.now();
+        services.book.capture();
+      }
       services.engine.reportIfDue();
       if(!stopping && settings.news.enabled && !settings.demoMode && Date.now()-lastNewsAt>=settings.news.intervalMinutes*60_000){
         lastNewsAt=Date.now();
@@ -51,6 +56,14 @@ export function createWorkspaceWorker(store: Store, services: ReturnType<typeof 
           });
       }
     }
+    if(!indexTask && Date.now()-lastIndexAt>=30_000 && store.list('indexPlans',{limit:1}).length &&
+       store.acquireLease('index-alerts',owner,90_000)) {
+      lastIndexAt=Date.now();
+      indexTask=services.indices.tick(()=>!stopping && active()).catch(()=>console.error('[index-alerts] update failed')).finally(()=>{
+        store.releaseLease('index-alerts',owner);
+        indexTask=undefined;
+      });
+    }
     if(!ticking)marketTask=tick();
     if(!delivering){
       delivering=true;
@@ -60,7 +73,7 @@ export function createWorkspaceWorker(store: Store, services: ReturnType<typeof 
 
   async function drain() {
     stopping=true;
-    await Promise.allSettled([marketTask,deliveryTask,navTask]);
+    await Promise.allSettled([marketTask,deliveryTask,navTask,indexTask]);
     await Promise.allSettled([newsTask,services.waitForRequests()]);
   }
 

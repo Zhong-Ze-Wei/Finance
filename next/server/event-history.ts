@@ -48,7 +48,7 @@ export function eventHistoryPage(store: Store, query: Record<string, unknown>): 
   const limit = query.limit === undefined ? 1000 : Number(query.limit);
   if ((query.limit !== undefined && typeof query.limit !== 'string') || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new AppError('每页条数须为 1 至 1000 的整数');
   const kind = query.kind === undefined || query.kind === 'all' ? null : query.kind;
-  if (kind !== null && !['activity', 'rule', 'external', 'test', 'report'].includes(String(kind))) throw new AppError('记录类型无效');
+  if (kind !== null && !['activity', 'rule', 'index', 'external', 'test', 'report'].includes(String(kind))) throw new AppError('记录类型无效');
   if (kind !== null && typeof kind !== 'string') throw new AppError('记录类型无效');
   const issues = query.delivery === 'issues';
   if (query.delivery !== undefined && query.delivery !== 'all' && !issues) throw new AppError('投递筛选无效');

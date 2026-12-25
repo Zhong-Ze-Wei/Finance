@@ -1,4 +1,5 @@
 import type { Subscription } from '../shared/subscriptions.ts';
+import type { IndexPlan } from '../shared/index-plans.ts';
 import nodemailer from 'nodemailer';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -197,6 +198,13 @@ export function createDeliveryService(options: {
         const event = store.get<EventRecord>('events', candidate.eventId);
         if (!channel || !event || !channel.enabled) {
           store.put('deliveries', { ...candidate, status: 'failed', lastError: '通知渠道不存在或已停用' }); continue;
+        }
+        if(event.kind==='index') {
+          const plan=store.get<IndexPlan>('indexPlans',String(event.evidence.indexCode));
+          if(!plan?.enabled || plan.generation!==event.evidence.generation || plan.channelId!==channel.id ||
+             channel.kind!=='email' || channel.version!==event.evidence.channelVersion) {
+            store.put('deliveries',{...candidate,status:'failed',lastError:'指数计划或收件渠道已变更，旧邮件已取消。'});continue;
+          }
         }
         if (event.kind === 'report' && typeof event.evidence.screenId === 'string') {
           const s=store.get<Subscription>('screenSubscriptions',event.evidence.screenId);

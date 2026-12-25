@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import { AppError } from './domain.ts';
-import { sixDigits, valueFund, type FundBalance, type FundListing, type Nav, type NavSeries } from '../shared/fund.ts';
+import { changedTradeNav, sixDigits, valueFund, type FundBalance, type FundListing, type Nav, type NavSeries } from '../shared/fund.ts';
 import type { StoreLike } from '../shared/contracts.ts';
 
 const provider = 'https://fund.eastmoney.com/';
@@ -78,7 +78,10 @@ export function saveNav(store:StoreLike,fresh:NavSeries,confirmedId?:string) {
   const gap=old && old.rows[0].day<rows.at(-1)!.day ? rows.at(-1)!.day : '';
   const reviewAfter=[gap,old?.reviewAfter??'',rows.find(r=>r.event)?.day??''].sort().at(-1);
   const anchors=store.list<FundBalance>('fundHoldings').filter(item=>item.code===id);
-  const revisedBalances=anchors.filter(({id:balanceId,anchor,amount})=>{
+  const revisedBalances=anchors.filter(balance=>{
+    const {id:balanceId,anchor,amount}=balance;
+    if(changedTradeNav(balance,rows))return true;
+    if(balance.tradeNavs && balanceId!==confirmedId && old?.revisedBalances?.includes(balanceId))return true;
     const updated=rows.find(row=>row.day===anchor.day);
     return amount && (updated ? !new Decimal(updated.value).eq(anchor.value) :
       balanceId!==confirmedId && old?.revisedBalances?.includes(balanceId));

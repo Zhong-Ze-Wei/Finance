@@ -127,6 +127,7 @@ export function normalizeIdentifiedInstrument(raw: Record<string, unknown>): Ins
   return validateInstrument({ id: '', name, symbol, type, market, currency, priceSource, priceId, ohlcId, newsKeywords });
 }
 
+export { request as marketText };
 async function request(url: string, options: FetchOptions, encoding = 'utf-8', headers: Record<string, string> = {}): Promise<string> {
   const timeout = AbortSignal.timeout(15_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;

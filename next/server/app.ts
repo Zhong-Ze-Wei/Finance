@@ -17,6 +17,9 @@ import { AppError, createPosition, getSettings, positionMetadata, saveSettings, 
 import { Store } from './store.ts';
 import { AIPING_BASE, createAiClient, isAiping, runtimeAiSettings } from './ai.ts';
 import { fundService } from './fund-nav.ts';
+import { portfolioBook } from './portfolio-book.ts';
+import { indexAlerts } from './index-alerts.ts';
+import { recordFundTrade, reverseFundTrade } from './fund-trades.ts';
 import { importBalances } from './holding-import.ts';
 import { CATALOGUE, fetchBars, fetchOlderCryptoDaily, searchInstruments, validateInstrument } from './market.ts';
 import { createNewsService } from './news.ts';
@@ -158,6 +161,8 @@ export function createApplication(options: Options) {
   const sessionKey = sha(options.loginPasswordHash ? `${token}:${options.loginPasswordHash}` : token);
   const app = express(); app.disable('x-powered-by'); app.use(express.json({ limit: '1mb' }));
   const engine = createEngine(store, { now, ...options.engineOptions });
+  const book = portfolioBook(store,now,engine.getViews,funds.views);
+  const indices=indexAlerts(store,now,options.fetchImpl,options.canDeliver);
   const strategyHistory = createStrategyHistory(instrument => engine.barsFor(instrument), { fetchImpl: options.fetchImpl, now });
   const levelTokens = createPriceLevelTokens(now);
   const fundActions = createFundActionReader({ fetchImpl: options.fetchImpl, now, store });
@@ -340,6 +345,7 @@ export function createApplication(options: Options) {
       workspaceRecordVersions.all('eventViews', 100),
     ])) : undefined;
     const positions = engine.getViews();
+    const fundHoldings=funds.views(),portfolioRevision=book.revision(positions,fundHoldings);
     const board = getBoard(store);
     const dailyPreviews: Record<string, { candles: ChartCandle[]; cachedAt: string }> = Object.create(null);
     let initialChart;
@@ -396,7 +402,7 @@ export function createApplication(options: Options) {
       }
       return [[channel.id, test] as const];
     }));
-    await sendWorkspaceJson(req,res,{ positions, movement:movementPreferences(), fundHoldings:funds.views(), previewDay:options.previewDay, uiObservation:uiEnabled(store), authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
+    await sendWorkspaceJson(req,res,{ positions, indexPlans:indices.plans(), movement:movementPreferences(), fundHoldings, portfolioRevision, hasFundTrades:!!store.list('fundFills',{limit:1}).length, previewDay:options.previewDay, uiObservation:uiEnabled(store), authenticationRequired:!!token||!!options.memberId, ...(res.locals.accountViewer&&{viewer:res.locals.accountViewer}), ...(initialChart&&{initialChart}), ...(workspace && initialChart && {dailyPreviews}), trends, alertBudgets, instruments: store.list('instruments'), rules: store.list('rules'), ruleStates: eventIndex ? dashboardRuleStates.all().map(row => JSON.parse(String(row.value))) : store.list('ruleStates'), events: eventIndex ? [] : store.list<EventRecord>('events', {limit: 100, newestFirst: true}), recentEventIds, recordsRevision, deliveries: workspace ? [] : eventIndex ? dashboardDeliverySummaries.all().map(row => JSON.parse(String(row.value))) : store.list('deliveries', {limit: 200, newestFirst: true}), deliveryIssueCount: deliveryIssueCount(store), activeDeliveryIssueCount: [...activeIssues.values()].reduce((sum, count) => sum + count, 0), channels, channelTests, settings: safeSettings(getSettings(store)), board, health: { observedAt, deliveryBacklog, lastPoll: store.get('meta', 'poll'), market: store.list('marketHealth'), pendingFirstQuotes: store.list<{id:string}>('firstQuotes').map(item => item.id), memoryRss: process.memoryUsage().rss, uptimeSeconds: Math.floor(process.uptime()), news: news.status(), scheduler: store.get('meta', 'scheduler') } });
   }));
   app.get('/api/v1/board', (_req, res) => res.json(getBoard(store)));
   app.get('/api/v1/research/companies/:symbol', tracked(async (req, res) => {
@@ -494,15 +500,48 @@ export function createApplication(options: Options) {
   }));
   app.post('/api/v1/imports/balances',tracked(async(req,res)=>{
     if(getSettings(store).demoMode)throw new AppError('演示模式无法导入持仓。',409);
-    const receipt=await importBalances(store,funds,req.body,now,updateRuleState,()=>!getSettings(store).demoMode && (options.canDeliver?.()??true));
+    const receipt=await importBalances(store,funds,req.body,now,updateRuleState,()=>!getSettings(store).demoMode && (options.canDeliver?.()??true),book.capture);
     res.status(201).json(receipt);
   }));
+  app.post('/api/v1/index-board',tracked(async(req,res)=>{
+    await sendWorkspaceJson(req,res,await indices.board(req.body?.codes));
+  }));
+  app.put('/api/v1/index-plans/:code',tracked(async(req,res)=>{
+    res.json(await indices.save(String(req.params.code),req.body));
+  }));
+  app.post('/api/v1/index-plans/:code/pause',(req,res)=>{
+    res.json(indices.disable(String(req.params.code),req.body?.version));
+  });
+  app.delete('/api/v1/index-plans/:code',(req,res)=>{
+    res.json(indices.disable(String(req.params.code),Number(req.query.version),true));
+  });
+  app.post('/api/v1/portfolio/history',tracked(async(req,res)=>{
+    const account=textField(req.body?.account??'','账户',100,true);
+    const currency=textField(req.body?.currency??'CNY','币种',20);
+    await sendWorkspaceJson(req,res,book.read(account,currency));
+  }));
+  app.post('/api/v1/fund-holdings/:id/trades',(req,res)=>{
+    if(getSettings(store).demoMode)throw new AppError('请退出演示模式再记账。',409);
+    const receipt=book.update(()=>recordFundTrade(store,String(req.params.id),req.body,now()));
+    res.status(receipt.created?201:200).json(receipt);
+  });
+  app.post('/api/v1/fund-trades/:id/reverse',(req,res)=>{
+    if(getSettings(store).demoMode)throw new AppError('请退出演示模式再记账。',409);
+    res.json(book.update(()=>{
+      const id=String(req.params.id),at=now();
+      const result=reverseFundTrade(store,id,at);
+      const fill=store.get<import('./fund-trades.ts').StoredFill>('fundFills',id)!;
+      if(mainlandTime(Date.parse(fill.recordedAt)).date!==mainlandTime(+at).date)book.correct(fill.account,'CNY');
+      return result;
+    }));
+  });
   app.delete('/api/v1/fund-holdings/:id',(req,res)=>{
     const id=String(req.params.id);
-    store.transaction(()=>{
+    book.update(()=>{
       const row=store.get<import('../shared/fund.ts').FundBalance>('fundHoldings',id);
       if(!row)throw new AppError('要移除的基金不存在。',404);
       checkVersion(req.query.version,row.version);
+      book.correct(row.account,'CNY');
       store.remove('fundHoldings',id);
       if(!store.list<{code:string}>('fundHoldings').some(item=>item.code===row.code))store.remove('fundNav',row.code);
       else {
@@ -520,7 +559,7 @@ export function createApplication(options: Options) {
     const existing = store.get<Instrument>('instruments',instrument.id);
     const position = createPosition(req.body, instrument.id, now());
     if (position.holdingEnabled !== false && referencePriceOnly(existing ?? instrument)) throw new AppError('连续期货、CFD 或汇率参考报价目前仅支持关注，不支持按现货计算持仓盈亏');
-    store.transaction(() => {
+    book.update(() => {
       if (!existing) store.put('instruments', instrument);
       store.put('positions', position);
       if (instrument.priceSource !== 'demo' && !store.get('quotes', instrument.id)) store.put('firstQuotes', {id:instrument.id});
@@ -544,16 +583,35 @@ export function createApplication(options: Options) {
     if (position.holdingEnabled !== false && referencePriceOnly({priceId})) throw new AppError('连续期货、CFD 或汇率参考报价目前仅支持关注，不支持按现货计算持仓盈亏');
     const rules = store.list<Rule>('rules').filter(rule => rule.positionId === old.id);
     for (const rule of rules) validateRuleForPosition(rule, position);
-    store.transaction(() => { store.put('positions', position); for (const rule of rules) updateRuleState(rule, old, rule, position); });
+    book.update(() => {
+      if(old.holdingSummary && old.account!==position.account) {
+        correctLedger(old);
+        correctLedger(position);
+      }
+      store.put('positions', position);
+      for (const rule of rules) updateRuleState(rule, old, rule, position);
+    });
     res.json(position);
   });
   app.delete('/api/v1/positions/:id', (req, res) => {
     const id = String(req.params.id), position = store.get<Position>('positions', id); if (!position) throw new AppError('持仓不存在', 404);
     checkVersion(req.query.version, position.version);
     if (position.holdingSummary && req.query.removeLedger!=='true') throw new AppError('请确认同时删除成交记录',409,'LEDGER_DELETE_CONFIRMATION');
-    store.transaction(() => { store.remove('positions', id); store.remove('holdingLedgers', id); for (const rule of store.list<Rule>('rules').filter(r => r.positionId === id)) { store.remove('rules', rule.id); store.remove('ruleStates', rule.id); } });
+    book.update(() => {
+      if(position.holdingSummary)correctLedger(position);
+      store.remove('positions', id);
+      store.remove('holdingLedgers', id);
+      for (const rule of store.list<Rule>('rules').filter(r => r.positionId === id)) {
+        store.remove('rules', rule.id);
+        store.remove('ruleStates', rule.id);
+      }
+    });
     res.json({ ok: true });
   });
+  function correctLedger(position:Position) {
+    const instrument=store.get<Instrument>('instruments',position.instrumentId)!;
+    book.correct(position.account,instrument.currency);
+  }
   function ledgerView(id: string) {
     const position = store.get<Position>('positions', id);
     if (!position) throw new AppError('持仓不存在',404);
@@ -570,7 +628,7 @@ export function createApplication(options: Options) {
   app.post('/api/v1/positions/:id/trades', (req,res)=>{
     const at = now(), input = req.body ?? {};
     const trade = readHoldingTrade(String(input.id),input,at);
-    const result = store.transaction(()=>{
+    const result = book.update(()=>{
       const current = ledgerView(String(req.params.id));
       const existing = current.ledger.trades.find(item=>item.id===trade.id);
       if (existing) {
@@ -586,21 +644,23 @@ export function createApplication(options: Options) {
   app.patch('/api/v1/positions/:id/trades/:tradeId', (req,res)=>{
     const at = now(), input = req.body ?? {};
     const trade = readHoldingTrade(String(req.params.tradeId),input,at);
-    res.json(store.transaction(()=>{
+    res.json(book.update(()=>{
       const {position,ledger} = ledgerView(String(req.params.id));
       checkVersion(input.version,position.version);
       const index = ledger.trades.findIndex(item=>item.id===trade.id);
       if (index<0) throw new AppError('成交不存在',404);
+      if(JSON.stringify(ledger.trades[index])!==JSON.stringify(trade))correctLedger(position);
       ledger.trades[index] = trade;
       return saveLedger(position,ledger,at);
     }));
   });
   app.delete('/api/v1/positions/:id/trades/:tradeId', (req,res)=>{
-    res.json(store.transaction(()=>{
+    res.json(book.update(()=>{
       const {position,ledger} = ledgerView(String(req.params.id));
       checkVersion(req.query.version,position.version);
       const index = ledger.trades.findIndex(item=>item.id===req.params.tradeId);
       if (index<0) throw new AppError('成交不存在',404);
+      correctLedger(position);
       ledger.trades.splice(index,1);
       return saveLedger(position,ledger,now());
     }));
@@ -887,7 +947,7 @@ export function createApplication(options: Options) {
   });
   app.patch('/api/v1/channels/:id', (req, res) => { const old = store.get<Channel>('channels', String(req.params.id)); if (!old) throw new AppError('渠道不存在', 404); checkVersion(req.body.version, old.version); const channel = validateChannel(req.body, old); if(options.memberId)checkMemberChannel(channel); store.put('channels', channel); res.json(redactChannel(channel)); });
   app.delete('/api/v1/channels/:id', (req, res) => {
-    const id = String(req.params.id), channel = store.get<Channel>('channels', id); if (!channel) throw new AppError('渠道不存在', 404); checkVersion(req.query.version, channel.version); if (store.list<Rule>('rules').some(r => r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id) || store.list<Subscription>('screenSubscriptions').some(s=>s.enabled && s.channelIds.includes(id))) throw new AppError('请先从规则、报告和 ETF 订阅中移除此渠道', 409);
+    const id = String(req.params.id), channel = store.get<Channel>('channels', id); if (!channel) throw new AppError('渠道不存在', 404); checkVersion(req.query.version, channel.version); if (indices.plans().some(plan=>plan.channelId===id)) throw new AppError('请先从指数点位计划移除此渠道',409); if (store.list<Rule>('rules').some(r => r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id) || store.list<Subscription>('screenSubscriptions').some(s=>s.enabled && s.channelIds.includes(id))) throw new AppError('请先从规则、报告和 ETF 订阅中移除此渠道', 409);
     store.remove('channels', id); res.json({ ok: true });
   });
   app.post('/api/v1/channels/:id/test', tracked(async (req, res) => {
@@ -1094,7 +1154,7 @@ export function createApplication(options: Options) {
   app.post('/api/v1/imports/legacy', (req, res) => res.json(importLegacy(store, req.body)));
   app.get('/api/v1/export', (_req, res) => {
     res.attachment(`holdings-observer-${now().toISOString().slice(0, 10)}.json`);
-    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), fundHoldings:store.list('fundHoldings'), movement:movementPreferences(), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), screens:store.list('screens'), screenVersions:store.list('screenVersions'), screenSubscriptions:store.list('screenSubscriptions'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
+    res.json({ schemaVersion: 1, exportedAt: now().toISOString(), instruments: store.list('instruments'), positions: store.list('positions'), holdingLedgers:store.list('holdingLedgers'), fundFills:store.list('fundFills'), portfolioDays:store.list('portfolioDays'), portfolioBase:store.list('portfolioBase'), portfolioCorrections:store.list('portfolioCorrections'), indexPlans:store.list('indexPlans'), fundHoldings:store.list('fundHoldings'), movement:movementPreferences(), board: getBoard(store), rules: store.list('rules'), ruleStates: store.list('ruleStates'), screens:store.list('screens'), screenVersions:store.list('screenVersions'), screenSubscriptions:store.list('screenSubscriptions'), events: store.list('events'), eventViews: store.list('eventViews'), newsTopics:newsTopics(store), settings: safeSettings(getSettings(store)), channels: safeChannels(), note: '不包含凭据；完整可恢复备份请使用 backup 脚本。' });
   });
   app.get('/api/v1/openapi.json', (_req, res) => res.json({
     openapi: '3.1.0',
@@ -1183,5 +1243,5 @@ export function createApplication(options: Options) {
     res.status(failure.status).json({ error: failure.message, code: failure.code });
   });
   const waitForRequests = async () => {await Promise.allSettled(pendingRequests);flushObservation(store,+now(),true);};
-  return { app, engine, news, market, funds, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
+  return { app, engine, news, market, funds, book, indices, deliveries, waitForRequests, authenticated, authenticatedBearer, legacyAlertBearer, revokeBrowserSession };
 }
