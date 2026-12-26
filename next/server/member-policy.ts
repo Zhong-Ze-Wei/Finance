@@ -1,4 +1,5 @@
 import type { AppSettings, Channel } from '../shared/contracts.ts';
+import { isPushKind } from '../shared/channels.ts';
 import { AIPING_BASE } from './ai.ts';
 import { AppError } from './domain.ts';
 
@@ -12,11 +13,12 @@ export function checkMemberSettings(settings: AppSettings) {
 }
 
 export function checkMemberChannel(channel: Channel) {
+  if (isPushKind(channel.kind)) return; // validateChannel locks the provider and endpoint.
   const config=channel.config;
   if(channel.kind==='email'){
     if(config.preview || config.transport==='emailjs' || smtpHosts.has(String(config.host).toLowerCase()) && [465,587].includes(Number(config.port)))return;
     throw new AppError('请选择受支持的邮件主机，使用 465 或 587 端口。',400,'MEMBER_PROVIDER');
   }
   if(channel.kind==='feishu' && /^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[a-z\d-]+$/i.test(String(config.url)))return;
-  throw new AppError('此工作区支持邮件和飞书机器人渠道。',400,'MEMBER_PROVIDER');
+  throw new AppError('请选择内置渠道，普通成员不能使用自定义 Webhook 或非官方地址。',400,'MEMBER_PROVIDER');
 }

@@ -188,3 +188,28 @@ test('港美共同休市沿用最后一次已公布收盘，正常工作日缺�
   assert.equal((await indices.board([hk.code])).tapes[0].stale,true);
   store.close();
 });
+
+test('指数点位支持选择非邮件渠道，跨档合并且只向已确认的渠道发送一次',async()=>{
+  const f=fixture();
+  const {store,indices}=f;
+  try {
+    store.put<Channel>('channels',{...channel,kind:'bark',config:{secret:'b'.repeat(24)}});
+    await indices.save(code,plan);
+    f.advance();
+    await indices.tick();
+    let payload='';
+    let sent=0;
+    const app=createApplication({store,now:()=>new Date('2026-11-18T13:00:00Z'),fetchImpl:async(url,options)=>{
+      if(String(url)==='https://api.day.app/push'){
+        sent++;
+        payload=String(options?.body);
+      }
+      return Response.json({code:200});
+    }});
+    await app.deliveries.drain();
+    await app.deliveries.drain();
+    assert.equal(sent,1);
+    assert.doesNotMatch(payload,/3800|3600|1000/);
+    assert.equal(store.list<Delivery>('deliveries')[0].status,'accepted');
+  }finally{store.close();}
+});

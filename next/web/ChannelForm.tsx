@@ -1,7 +1,14 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { Check, LoaderCircle, Plug, ShieldCheck } from 'lucide-react';
+import { useContext, useRef, useState, type FormEvent } from 'react';
+import { Check, CircleAlert, LoaderCircle, Plug, Send, ShieldCheck } from 'lucide-react';
 import type { Channel, SmtpConnectionCheck } from '../shared/contracts.ts';
-import { api, json } from './api.ts';
+import { api, ApiError, json } from './api.ts';
+import { isPushKind, channelNames, financeSite, type ChannelKind } from '../shared/channels.ts';
+import { ChannelAccess } from './channel-access.ts';
+import { ChannelCatalog, ChannelIcon } from './ChannelCatalog.tsx';
+import { ChannelGuide, MailPresets, PushFields } from './ChannelGuide.tsx';
+import { browserBlocker, connectBrowser } from './browser-notifications.ts';
+import { testChannel, testResultText } from './ChannelConnection.tsx';
+import type { ChannelTest } from './channel-test.ts';
 import ChoiceGroup from './ChoiceGroup.tsx';
 import { EmailJsSecurityLink } from './EmailJsSecurity.tsx';
 import { ErrorBox, Field, Modal } from './components.tsx';
@@ -13,11 +20,63 @@ const smtpCheckMessages: Record<SmtpConnectionCheck['status'], string> = {
   unavailable: '服务器未完成 SMTP 连接。请核对服务器地址、端口及云服务器的出站连接。',
 };
 
-export function ChannelForm({ channel, onClose, onSaved, backLabel }: { channel?: Channel; onClose: () => void; onSaved: (channel: Channel) => void; backLabel?:string }) {
-  const [name, setName] = useState(channel?.name || '我的邮件');
-  const [kind, setKind] = useState<Channel['kind']>(channel?.kind || 'email');
+type FormProps = { channel?: Channel; initialKind?: ChannelKind; onClose: () => void; onSaved: (channel: Channel) => void; backLabel?:string };
+
+export function ChannelForm({ channel, initialKind, onClose, onSaved, backLabel }: FormProps) {
+  const [kind, choose] = useState(channel?.kind ?? initialKind);
+  const [saved, remember] = useState(channel);
+  const [result, show] = useState<ChannelTest>();
+  const [testing, setTesting] = useState(false);
+  const finish = () => {
+    if (testing) return;
+    if (saved && saved !== channel) onSaved(saved);
+    onClose();
+  };
+  async function test(current:Channel) {
+    remember(current);
+    setTesting(true);
+    show({version:current.version});
+    try { show(await testChannel(current)); }
+    catch (e) { show({version:current.version,error:e instanceof ApiError ? e.message : '测试请求没有返回，请先在测试历史中核对结果。'}); }
+    finally { setTesting(false); }
+  }
+  if (saved && result) {
+    const status = result.delivery?.status;
+    const problem = result.error || status==='failed' || status==='unknown';
+    const completed = status==='accepted' || status==='preview';
+    const Icon = testing ? LoaderCircle : problem ? CircleAlert : completed ? Check : Send;
+    return <Modal title="渠道已保存" variant="center" className="modal--channel-form" onClose={finish}>
+      <div className="nc-receipt">
+        <div role="status"><Icon size={26} className={testing?'spin':''}/><h3>{saved.name}</h3>
+          <p>{testing?'正在请求测试回执…':result.error || testResultText(result.delivery,saved.kind==='email')}</p>
+          {result.reused && <p>30 秒内使用同一条测试，未重复发送。</p>}
+        </div>
+        {!testing && <p>{problem?'渠道配置已保存。请核对接收方和权限，再编辑重试。':
+          '接下来，在持仓波动、指数点位、提醒规则或定时报告里选中此渠道并保存。已有提醒不会自动改发。'}</p>}
+        <div className="modal__actions">
+          <button type="button" disabled={testing} className="button" onClick={()=>show(undefined)}>编辑配置</button>
+          <button type="button" disabled={testing} className="button button--primary" onClick={finish}>{backLabel || '完成'}</button>
+        </div>
+      </div>
+    </Modal>;
+  }
+  if (!kind) return <Modal title="添加通知渠道" variant="center" className="modal--channel-form" backLabel={backLabel} onClose={onClose}>
+    <ChannelCatalog choose={value=>choose(value)}/>
+  </Modal>;
+  return <ChannelEditor key={kind} kind={kind} channel={saved}
+    backLabel={saved || initialKind ? backLabel : '其他渠道'}
+    onClose={saved || initialKind ? finish : ()=>choose(undefined)}
+    onSaved={value=>{onSaved(value);onClose();}} onTest={test}/>;
+}
+
+function ChannelEditor({ channel, onClose, onSaved, onTest, backLabel, kind }: FormProps & {kind:ChannelKind;onTest:(channel:Channel)=>Promise<void>}) {
+  const {demo} = useContext(ChannelAccess);
+  const [name, setName] = useState(channel?.name || (kind==='email'?'我的邮件':channelNames[kind]));
   const [enabled, setEnabled] = useState(channel?.enabled ?? true);
-  const [config, setConfig] = useState<Record<string, unknown>>({ preview: false, port: 587, secure: false, ...channel?.config, password: '', secret: '', publicKey: '', privateKey: '' });
+  const [config, setConfig] = useState<Record<string, unknown>>({ preview: false, port: 587, secure: false,
+    ...(kind==='feishu' && {details:!!channel}),
+    ...(isPushKind(kind) && {link:new URL(import.meta.env.BASE_URL, location.href).href===financeSite}),
+    ...channel?.config, password: '', secret: '', publicKey: '', privateKey: '' });
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [smtpCheck, setSmtpCheck] = useState<{ draft: typeof config; message: string; verified: boolean } | null>(null);
@@ -47,17 +106,32 @@ export function ChannelForm({ channel, onClose, onSaved, backLabel }: { channel?
   async function submit(event: FormEvent) {
     event.preventDefault(); if (checking || busy) return;
     setBusy(true); setError(null);
-    try { const saved = await api<Channel>(channel ? `/channels/${channel.id}` : '/channels', json({ name, kind, enabled, config, ...(channel ? { version: channel.version } : {}) }, channel ? 'PATCH' : 'POST')); onSaved(saved); onClose(); }
-    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    const testing = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'test';
+    try {
+      const settings = kind==='webpush' ? (connect ? await connectBrowser(!!channel) : {}) : config;
+      const current = await api<Channel>(channel ? `/channels/${channel.id}` : '/channels',
+        json({ name, kind, enabled, config: settings, ...(channel ? { version: channel.version } : {}) }, channel ? 'PATCH' : 'POST'));
+      if (testing && enabled) await onTest(current);
+      else onSaved(current);
+    } catch (e) {
+      setError((e as Error).message);
+      requestAnimationFrame(()=>form.current?.querySelector('[role="alert"]')?.scrollIntoView({block:'nearest'}));
+    } finally { setBusy(false); }
   }
-  const title = channel ? `编辑${kind === 'email' ? '邮件' : kind === 'feishu' ? '飞书' : ' Webhook '}渠道` : '添加通知渠道';
+  const title = channel ? '编辑'+channelNames[kind]+'渠道' : '接入'+channelNames[kind];
+  const connect = kind==='webpush' && (!channel || !!config.reconnect);
+  const blocked = connect && (demo || !!browserBlocker());
+  const preview = demo || (kind==='email' && !!config.preview);
   return <Modal title={title} backLabel={backLabel} className="modal--channel-form" variant="center" onClose={() => { if (!busy) onClose(); }}>
     <form ref={form} className="form" onSubmit={submit}>
       <ErrorBox message={error} />
-      {!channel && <ChoiceGroup label="渠道类型" value={kind} onChange={value=>{setKind(value);setName(value==='email'?'我的邮件':value==='feishu'?'飞书群':'我的 Webhook');}} options={[{value:'email',label:'邮件'},{value:'webhook',label:'Webhook'},{value:'feishu',label:'飞书'}]}/>}
+      {demo && <p className="form-note">{kind==='webpush'?'演示模式不绑定设备，请在正式工作区连接。':'演示模式仅生成预览，请勿填写真实凭据。'}</p>}
+      {channel ? <details className="nc-match"><summary><ChannelIcon kind={kind} size={16}/> 查看接入步骤</summary><ChannelGuide kind={kind}/></details> :
+        <ChannelGuide kind={kind}/>}
+      {channel && connect && browserBlocker() && <p className="nc-blocked" role="alert">{browserBlocker()}</p>}
       <div className="channel-form__identity">
         <Field label="渠道名称"><input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></Field>
-        <label className="checkbox"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /><span>启用此渠道</span></label>
+        {channel && <label className="checkbox"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /><span>启用此渠道</span></label>}
       </div>
       {kind === 'email' ? <>
         <ChoiceGroup label="发送方式" value={config.preview?'preview':config.transport==='emailjs'?'emailjs':'smtp'} onChange={value=>setConfig(c=>({...c,preview:value==='preview',transport:value==='preview'?c.transport:value}))} options={[{value:'smtp',label:'SMTP',detail:'邮箱服务直连'},{value:'emailjs',label:'EmailJS',detail:'复用旧版模板'},{value:'preview',label:'仅预览',detail:'保存记录，不发送'}]}/>
@@ -78,6 +152,7 @@ export function ChannelForm({ channel, onClose, onSaved, backLabel }: { channel?
           </details>
           </fieldset>
         </div> : <>
+        <MailPresets config={config} change={change}/>
         <div className="form__grid"><Field label="SMTP 服务器"><input value={String(config.host || '')} onChange={e => change('host', e.target.value)} placeholder="smtp.example.com" required={!config.preview} /></Field><Field label="端口"><input type="number" value={Number(config.port || 587)} onChange={e => change('port', Number(e.target.value))} min={1} max={65535} required /></Field><Field label="用户名"><input autoComplete="off" value={String(config.user || '')} onChange={e => change('user', e.target.value)} placeholder="邮箱地址或服务用户名" /></Field><Field label="密码 / 授权码" hint={sameSmtpLogin ? '留空保留当前账号的授权码。' : '使用邮箱服务提供的 SMTP 授权码。'}><input type="password" autoComplete="new-password" value={String(config.password || '')} onChange={e => change('password', e.target.value)} placeholder={sameSmtpLogin ? '留空保留' : '输入授权码'} required={Boolean(config.user) && !sameSmtpLogin} /></Field></div>
         <Field label="发件人邮箱"><input type="email" value={String(config.from || '')} onChange={e => change('from', e.target.value)} placeholder="alerts@example.com" required={!config.preview} /></Field>
         <label className="checkbox"><input type="checkbox" checked={Boolean(config.secure)} onChange={e => change('secure', e.target.checked)} /><span>使用直接 TLS（通常为 465 端口）</span></label>
@@ -87,8 +162,17 @@ export function ChannelForm({ channel, onClose, onSaved, backLabel }: { channel?
           {smtpCheck?.draft === config && <p role="status" className={smtpCheck.verified ? 'smtp-check__verified' : 'smtp-check__failed'}>{smtpCheck.message}</p>}
         </div>
         </>)}
-      </> : <><Field label={kind === 'feishu' ? '飞书机器人 Webhook 地址' : '接收地址'} hint={channel?.config.urlConfigured ? '地址已保存并隐藏，留空保留现有地址。' : undefined}><input type="url" value={String(config.url || '')} onChange={e => change('url', e.target.value)} placeholder={channel?.config.urlConfigured ? '留空保持已保存地址' : kind === 'feishu' ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…' : 'https://your-server.example/alerts'} required={!channel?.config.urlConfigured} /></Field><Field label="签名密钥" hint={channel ? '留空保留已保存密钥。' : '用于验证消息来源。'}><input type="password" autoComplete="new-password" value={String(config.secret || '')} onChange={e => change('secret', e.target.value)} /></Field></>}
-      <div className="modal__actions"><button type="button" className="button" disabled={busy} onClick={onClose}>取消</button><button className="button button--primary" disabled={busy || checking}>{busy ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}保存渠道</button></div>
+      </> : isPushKind(kind) ? <PushFields kind={kind} config={config} change={change} saved={saved}/> : <><Field label={kind === 'feishu' ? '飞书机器人 Webhook 地址' : '接收地址'} hint={channel?.config.urlConfigured ? '地址已保存并隐藏，留空保留现有地址。' : undefined}><input type="password" autoComplete="new-password" value={String(config.url || '')} onChange={e => change('url', e.target.value)} placeholder={channel?.config.urlConfigured ? '留空保持已保存地址' : kind === 'feishu' ? 'https://open.feishu.cn/open-apis/bot/v2/hook/…' : 'https://your-server.example/alerts'} required={!channel?.config.urlConfigured} /></Field><Field label="签名密钥" hint={channel ? '留空保留已保存密钥。' : '用于验证消息来源。'}><input type="password" autoComplete="new-password" value={String(config.secret || '')} onChange={e => change('secret', e.target.value)} /></Field></>}
+      {kind==='feishu' && <label className="checkbox"><input type="checkbox" checked={config.details===true} onChange={e=>change('details',e.target.checked)}/>
+        <span>在群里发送标题和正文，可能包含持仓、点位或金额</span></label>}
+      {channel && <p className="form-note">修改后，指数点位、基金波动和 ETF 订阅需重新确认渠道。</p>}
+      <div className="modal__actions nc-actions">
+        <button type="submit" value="save" className={'button'+(!enabled?' button--primary':'')} disabled={busy || checking || blocked}>
+          {connect?'仅连接':channel || !enabled?'保存渠道':'仅保存'}</button>
+        {enabled && <button type="submit" value="test" className="button button--primary" disabled={busy || checking || blocked}>
+          {busy ? <LoaderCircle className="spin" size={17} /> : <Send size={17} />}
+          {connect?'允许通知并测试':preview?'保存并预览':'保存并测试'}</button>}
+      </div>
     </form>
   </Modal>;
 }

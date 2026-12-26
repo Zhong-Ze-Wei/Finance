@@ -19,21 +19,23 @@
     "decimal.js": "^10.6.0",
     "express": "^5.1.0",
     "nodemailer": "^10.5.0",
-    "rss-parser": "^3.13.0"
+    "rss-parser": "^3.13.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/express": "^5.0.5",
     "@types/node": "^24.10.0",
     "@types/nodemailer": "^7.0.4",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
-    "@resvg/resvg-js": "2.6.2",
-    "read-excel-file": "9.3.32",
-    "typescript": "~5.9.3",
-    "vite": "^7.2.4",
+    "@types/web-push": "^3.6.4",
+    "lucide-react": "^1.7.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-markdown": "^10.1.0",
-    "lucide-react": "^1.7.0"
+    "read-excel-file": "9.3.32",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4"
   }
 }

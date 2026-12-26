@@ -65,7 +65,7 @@ export function NotificationCenter({dashboard,onClose,onOpenEvent,onOpenReport,d
     <details className="records-filters">
       <summary><SlidersHorizontal size={16}/>筛选记录{filtersActive && <small>已筛选</small>}</summary>
       <div className="records-views segmented" role="group" aria-label="阅读状态">{([['inbox','收件箱'],['unread','未读'],['archived','已归档'],['all','全部记录']] as const).map(([id,label])=><button key={id} aria-pressed={view===id} className={view===id?'is-active':''} onClick={()=>{setView(id);setCursors([null]);}}>{label}</button>)}</div>
-      {filter!=='test' && <div className="segmented" role="group" aria-label="记录类型">{([['activity','全部'],['rule','规则'],['index','指数点位'],['report','报告'],['external','接口']] as const).map(([id,name])=><button key={id} aria-pressed={filter===id} className={filter===id?'is-active':''} onClick={()=>changeFilter(id)}>{name}</button>)}</div>}
+      {filter!=='test' && <div className="segmented" role="group" aria-label="记录类型">{([['activity','全部'],['rule','规则'],['index','指数点位'],['movement','基金波动'],['report','报告'],['external','接口']] as const).map(([id,name])=><button key={id} aria-pressed={filter===id} className={filter===id?'is-active':''} onClick={()=>changeFilter(id)}>{name}</button>)}</div>}
     </details>
     <p className="records-status" ref={status} tabIndex={-1} role="status">{current.loading?'正在读取记录…':current.error?'读取未完成，请重试'
       : hasPages ? `第 ${cursors.length} 页 · 本页 ${current.events.length} 条` : `${current.events.length} 条记录`}</p>
@@ -77,7 +77,7 @@ export function NotificationCenter({dashboard,onClose,onOpenEvent,onOpenReport,d
         <span className="event-card__icon" aria-hidden="true">{event.kind==='report'?<BookOpen size={18}/>:event.kind==='test'?<Send size={18}/>:<BellRing size={18}/>}</span>
         <div className="event-card__copy">
           <div><h3>{!current.views?.find(item=>item.id===event.id)?.read && <span className="event-unread" aria-label="未读"/>}{event.title}</h3>
-            <time dateTime={event.occurredAt}>{event.kind==='external' && '接口通知 · '}{event.kind==='index' && '指数点位 · '}{dateTime(event.occurredAt)}</time></div>
+            <time dateTime={event.occurredAt}>{event.kind==='external' && '接口通知 · '}{event.kind==='index' && '指数点位 · '}{event.kind==='movement' && '基金波动 · '}{dateTime(event.occurredAt)}</time></div>
           {!issues && <p>{event.body.slice(0,140)}</p>}
           <div className="tags">{deliveries.map(delivery=>{
             const channel = dashboard.channels.find(channel=>channel.id===delivery.channelId);
@@ -332,7 +332,9 @@ export function EventDetail({eventDetail,dashboard,onClose,onRefresh,onChannelSa
       const attempts = current.attempts.filter(attempt => attempt.deliveryId === delivery.id).sort((a, b) => a.attempts - b.attempts);
       const newerTest = retryable ? acceptedTestAfter(channel,dashboard.channelTests?.[delivery.channelId],attempts.find(attempt=>attempt.attempts===delivery.attempts)?.at) : null;
       const review = retryReview?.id===delivery.id ? retryReview : null;
-      const canRetry = Boolean(channel?.enabled && !obsoleteTest);
+      const movementDisconnected = eventDetail.kind==='movement' && channel &&
+        !dashboard.movement?.fundChannels?.some(c=>c.id===channel.id && c.version===channel.version);
+      const canRetry = Boolean(channel?.enabled && !obsoleteTest && !movementDisconnected);
       return <div className="delivery" key={delivery.id}>
         <div className="delivery__heading">
           <strong>{channel?.name || delivery.channelId}</strong>
@@ -349,7 +351,7 @@ export function EventDetail({eventDetail,dashboard,onClose,onRefresh,onChannelSa
             {attempt.lastError && <p>{attempt.lastError}</p>}
           </li>)}</ol>
         </details>}
-        {delivery.preview && <details><summary>查看邮件预览</summary><pre>{delivery.preview}</pre></details>}
+        {delivery.preview && <details><summary>{channel?.kind==='email'?'查看邮件预览':'查看通知预览'}</summary><pre>{delivery.preview}</pre></details>}
         {retryable && channel && <>
           {review ? <div className="delivery__retry" role="group" aria-label="核对重试投递" ref={retryPanel} tabIndex={-1} onKeyDown={event=>{
             if (event.key==='Escape' && !busy) {event.stopPropagation();cancelRetry(delivery.id);}
@@ -365,14 +367,14 @@ export function EventDetail({eventDetail,dashboard,onClose,onRefresh,onChannelSa
           </div> : <div className="delivery__actions">
             <button type="button" className={newerTest?'button button--ghost':'button'} disabled={Boolean(busy)} data-channel-entry={channel.id}
               aria-haspopup="dialog" onClick={event=>openChannel(channel.id,event.currentTarget)}>查看当前渠道</button>
-            {obsoleteTest ? <span className="small muted">配置已更改，可在当前渠道发起新测试。</span>
+            {movementDisconnected ? <span className="small muted">请在基金波动通知中重新确认此渠道。</span> : obsoleteTest ? <span className="small muted">配置已更改，可在当前渠道发起新测试。</span>
               : <button className="button" data-retry-delivery={delivery.id} disabled={Boolean(busy) || !canRetry} onClick={()=>setRetryReview({id:delivery.id,attempts:delivery.attempts,status:delivery.status,channelVersion:channel.version})}><RefreshCw size={15} />重试投递</button>}
           </div>}
         </>}
       </div>;
     })}
     {current.deliveries?.length === 0 && !current.loading && !current.error && <p className="muted">{eventDetail.channelIds.length ? '暂未找到此事件的投递记录。' : '此事件未配置发送渠道，仅保存记录。'}</p>}
-    {current.deliveries?.some(item => item.status === 'accepted') && <p className="form-note">服务已接受的消息，请在对应收件箱确认。</p>}
+    {current.deliveries?.some(item => item.status === 'accepted') && <p className="form-note">服务已受理的消息，请到对应设备、应用或邮箱核对。</p>}
     </section>
     {hasIssue && readingActions}
     {structured ? <ReportContents snapshot={snapshot}/> : reading ? <details className="event-trigger-explanation"><summary>完整触发说明</summary>{body}</details> : body}

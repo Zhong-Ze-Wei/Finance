@@ -20,10 +20,10 @@ export async function checkEmailChannel(channel: Channel): Promise<AccountCheck>
   return {version:channel.version,message:emailCheckMessage(response)};
 }
 
-function testResultText(delivery?: ChannelTestRecord['delivery'], isEmail = false) {
+export function testResultText(delivery?: ChannelTestRecord['delivery'], isEmail = false) {
   switch (delivery?.status) {
-    case 'accepted': return isEmail ? '邮件服务已接受测试消息，请核对收件箱。' : '渠道已接受测试消息。';
-    case 'preview': return '测试已保存为预览。';
+    case 'accepted': return isEmail ? '邮件服务已接受测试消息，请核对收件箱。' : '服务已受理，请到接收设备或应用核对。';
+    case 'preview': return '已生成预览，没有向外发送。';
     case 'failed': return delivery.lastError || '测试投递失败。';
     case 'unknown': return delivery.lastError || '投递结果未知，请核对收件情况。';
     case 'sending': return '正在发送测试消息。';
@@ -87,7 +87,7 @@ export default function ChannelConnection({channel,saved,local,account,busy,demo
     </div>
     <div className="channel-check__actions">
       {showEmailRecovery && <EmailJsSecurityLink className="button button--primary" />}
-      <button className={`button${showEmailRecovery ? '' : ' button--primary'}`} disabled={Boolean(busy) || !channel.enabled} onClick={onTest}>{running ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}{channel.config.preview ? '测试预览' : email ? '发送测试邮件' : '发送测试'}</button>
+      <button className={`button${showEmailRecovery ? '' : ' button--primary'}`} disabled={Boolean(busy) || !channel.enabled} onClick={onTest}>{running ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}{demoMode || channel.config.preview ? '测试预览' : email ? '发送测试邮件' : '发送测试'}</button>
       <button className="button button--ghost" onClick={event=>onEdit(channel,event.currentTarget)}><Pencil size={15}/>编辑渠道</button>
     </div>
     {emailJs && <details className="channel-recovery">

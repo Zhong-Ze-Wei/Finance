@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { ChannelAccess } from './channel-access.ts';
+import { ChannelForm } from './ChannelForm.tsx';
+import { channelNames } from '../shared/channels.ts';
+import { useContext, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import type { Channel } from '../shared/contracts.ts';
 import { estimateBasis, ladder, levelHit, reference, trialBasis, validLevel, type Benchmark, type IndexPlan, type IndexTape, type LevelInput } from '../shared/index-plans.ts';
@@ -31,9 +34,12 @@ export function IndexPlanEditor({index,tape,basis,previous,unavailable,refresh,o
   const [dirty,mark]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,warn]=useState('');
-  const destinations=channels.filter(c=>c.kind==='email'&&c.enabled);
+  const destinations=channels.filter(c=>c.enabled);
+  const [adding, setAdding] = useState(false);
+  const { added } = useContext(ChannelAccess);
   const [target,choose]=useState(()=>previous?.channelId?{id:previous.channelId,version:previous.channelVersion}:undefined);
   const channel=destinations.find(c=>c.id===target?.id && c.version===target.version);
+  const preview = channel?.kind==='email' && channel.config.preview!==false;
   const outdated=!!target&&!channel;
   const current=unavailable?undefined:reference(tape,source);
   const price=current?.price;
@@ -60,7 +66,7 @@ export function IndexPlanEditor({index,tape,basis,previous,unavailable,refresh,o
     finally {setBusy(false);}
   }
   function modified() {mark(true);warn('');}
-  return <Modal title={index.name+' · 阶梯试算'} className="pf-dialog pf-plan-editor" onClose={()=>{if(!busy)close();}}>
+  return <><Modal suspended={adding} title={index.name+' · 阶梯试算'} className="pf-dialog pf-plan-editor" onClose={()=>{if(!busy)close();}}>
     <form onSubmit={e=>e.preventDefault()}>
       <div className="pf-quote-setting">
         <b>{price?formatNumber(price)+' 点':'待更新'}</b>
@@ -114,10 +120,10 @@ export function IndexPlanEditor({index,tape,basis,previous,unavailable,refresh,o
       }}>
         {outdated && <option value="changed" disabled>渠道已变化，请重新选择</option>}
         <option value="">仅站内提醒</option>
-        {destinations.map(c=><option value={c.id} key={c.id}>{c.config.preview===false?'邮件':'本地预览'} · {c.name}</option>)}
+        {destinations.map(c=><option value={c.id} key={c.id}>{c.kind==='email' && c.config.preview!==false?'仅预览':channelNames[c.kind]}{c.name!==channelNames[c.kind]?' · '+c.name:''}</option>)}
       </select></label>
-      {channel && <p>{channel.config.preview===false?'收件人 '+String(channel.config.to):'当前渠道仅作预览，不会发送邮件。'}</p>}
-      {!destinations.length && <p>需要邮件时，先到设置的「通知渠道」添加邮箱。</p>}
+      {channel && <p>{preview?'仅作预览，不会外发。':channel.kind==='email'?'收件人 '+String(channel.config.to):'到点后通过 '+channel.name+' 通知，触发记录保留在站内。'}</p>}
+      <button type="button" className="text-button nc-add" onClick={()=>setAdding(true)}><Plus size={15}/>添加通知渠道</button>
       <p>{previous?'启用后替换该指数原计划。':''}每档只提醒一次，跨档合并。指数提醒在整个工作区生效，不会下单。</p>
       {changed && <div role="alert" className="pf-error">
         原计划已{!previous?'删除':previous.enabled?'更新':'暂停'}。{previous && '最新档位 '+previous.levels.map(l=>l.point+(l.hit?'（已到）':'')).join('、')+'。'}
@@ -128,7 +134,12 @@ export function IndexPlanEditor({index,tape,basis,previous,unavailable,refresh,o
       </p>}
       <div className="pf-actions"><button type="button" disabled={busy} onClick={close}>取消</button>
         <button type="button" className="button button--primary" onClick={()=>void save()} disabled={!complete||busy}>
-          {busy?'正在保存…':channel?.config.preview===false?'启用邮件提醒':channel?'启用预览提醒':'启用站内提醒'}</button></div>
+          {busy?'正在保存…':preview?'启用预览提醒':channel?'启用到点通知':'启用站内提醒'}</button></div>
     </form>
-  </Modal>;
+  </Modal>
+    {adding && <ChannelForm backLabel="返回点位计划" onClose={()=>setAdding(false)} onSaved={next=>{
+      added(next);
+      if (next.enabled) choose({id:next.id,version:next.version});
+    }}/>}
+  </>;
 }

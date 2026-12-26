@@ -1,5 +1,6 @@
+import { ChannelIcon } from './ChannelCatalog.tsx';
 import { useEffect, useState } from 'react';
-import { Bell, ChevronRight, Eye, EyeOff, Mail, Pencil, SlidersHorizontal } from 'lucide-react';
+import { Bell, ChevronRight, Eye, EyeOff, Pencil, SlidersHorizontal } from 'lucide-react';
 import { Decimal } from 'decimal.js';
 import type { Channel, Delivery } from '../shared/contracts.ts';
 import { benchmarks, benchmark, inferBenchmark, estimateBasis, ladder, reference, type IndexBoard, type IndexPlan, type IndexTape, type Level } from '../shared/index-plans.ts';
@@ -20,7 +21,7 @@ type Props={
   detail:(row:PortfolioRow)=>void;
 };
 const deliveryText:Record<Delivery['status'],string>={
-  pending:'待发邮件',sending:'正在发送',preview:'本地预览',accepted:'邮件服务已接收',failed:'邮件失败',unknown:'投递待核对',
+  pending:'等待发送',sending:'正在发送',preview:'本地预览',accepted:'服务已受理',failed:'发送失败',unknown:'投递待核对',
 };
 function levelStatus(level:Level,plan?:IndexPlan) {
   if(!plan)return '试算';
@@ -122,8 +123,8 @@ export default function IndexDesk({rows,selected,select,plans,channels,saved,mas
   const recent=tape?.rows.slice(0,20).map(p=>Number(p.close))??[];
   const trial:Level[]=price?ladder(price,4,3,'').map((l,i)=>({...l,id:'trial'+i})):[];
   const levels=plan?.levels??trial;
-  const mail=channels.find(c=>c.id===plan?.channelId);
-  const unmatchedMail=!!plan?.channelId && (!mail?.enabled||mail.version!==plan.channelVersion);
+  const destination=channels.find(c=>c.id===plan?.channelId);
+  const unmatchedChannel=!!plan?.channelId && (!destination?.enabled||destination.version!==plan.channelVersion);
   const amount=held.reduce((n,r)=>n.plus(r.marketValue??0),new Decimal(0));
   const missing=held.some(r=>r.marketValue===null);
   const timeline=[
@@ -216,8 +217,8 @@ export default function IndexDesk({rows,selected,select,plans,channels,saved,mas
           </div>)}
         </div>:<p className="pf-pending">{tape?'无法取得有效指数行情':'正在核对收盘数据…'}</p>}
         {plan?<div className="pf-plan-status">
-          <span>{plan.channelId?<Mail size={15}/>:<Bell size={15}/>}
-            {!plan.enabled?'已暂停':unmatchedMail?'渠道已变化，请编辑确认':mail?mail.config.preview===false?'邮件已选 · '+mail.name:'本地预览':'仅站内提醒'}</span>
+          <span>{destination?<ChannelIcon kind={destination.kind} size={15}/>:<Bell size={15}/>}
+            {!plan.enabled?'已暂停':unmatchedChannel?'渠道已变化，请编辑确认':destination?destination.kind==='email' && destination.config.preview!==false?'本地预览':destination.name:'仅站内提醒'}</span>
           {plan.enabled&&<button type="button" disabled={busy||masked} onClick={()=>void deactivate(false)}>暂停</button>}
           <button type="button" disabled={busy||masked} onClick={()=>void deactivate(true)}>删除计划</button>
         </div>:<p className="pf-footnote">以{quote?'盘中点位':'上次收盘'}为基准，每隔 4% 试算一档。仅供观察，启用前不发信，始终不下单。</p>}

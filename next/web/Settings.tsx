@@ -1,9 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Check, ChevronRight, CircleAlert, Clock3, Download, LoaderCircle, LogOut, Mail, Newspaper, Plus, Server, ShieldCheck, Sparkles, Trash2, Upload, UserRound, Webhook } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Clock3, Download, LoaderCircle, LogOut, Mail, Newspaper, Plus, Server, ShieldCheck, Sparkles, Trash2, Upload, UserRound, BellRing } from 'lucide-react';
 import type { AppSettings, Channel, Dashboard, EventRecord } from '../shared/contracts.ts';
 import { api, dateTime, formatNumber, json } from './api.ts';
 import { ErrorBox, Field, Modal, Toggle } from './components.tsx';
 import { ChannelForm, ImportForm } from './forms.tsx';
+import { channelNames, isPushKind, type ChannelKind } from '../shared/channels.ts';
+import { ChannelCatalog, ChannelIcon } from './ChannelCatalog.tsx';
+import { FundNotifications } from './FundNotifications.tsx';
 import ChannelPicker from './ChannelPicker.tsx';
 import AlertApiExample from './AlertApiExample.tsx';
 import { notificationPlan } from './channel-selection.ts';
@@ -19,7 +22,7 @@ export type SettingsTab = 'display' | 'channels' | 'ai' | 'news' | 'background' 
 
 const groups = [
   ['display', '首页显示', PanelsTopLeft],
-  ['channels', '通知渠道', Mail], ['ai', 'AI 搜索', Sparkles], ['news', '新闻', Newspaper],
+  ['channels', '通知渠道', BellRing], ['ai', 'AI 搜索', Sparkles], ['news', '新闻', Newspaper],
   ['background', '后台与报告', Clock3], ['data', '数据与诊断', Server], ['account', '账户', UserRound],
 ] as const;
 
@@ -33,16 +36,24 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
   const [aiConnection, setAiConnection] = useState<AiConnection | null>(null);
   const [channelTests, setChannelTests] = useState<Record<string, ChannelTest>>({});
   const [emailChecks, setEmailChecks] = useState<Record<string,AccountCheck>>({});
-  const [channelModal, setChannelModal] = useState<Channel | 'new' | null>(null);
+  const [channelModal, setChannelModal] = useState<Channel | ChannelKind | 'new' | null>(null);
   const [createReportChannel,setCreateReportChannel] = useState(false);
   const [importing, setImporting] = useState(false);
   const id = useId();
   const content = useRef<HTMLDivElement>(null);
   const returnTo = useRef<{trigger: HTMLButtonElement; scrollTop: number} | null>(null);
+  const [closedFundVersion, setClosedFundVersion] = useState<number>();
   const covered = suspended || Boolean(channelModal) || importing;
   const visibleGroups = dashboard.viewer ? groups : groups.filter(([key]) => key !== 'account');
   const editable = tab === 'ai' || tab === 'news' || tab === 'background';
-  useLayoutEffect(() => { if (content.current) content.current.scrollTop = 0; }, [tab]);
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+    const active = document.getElementById(`${id}-${tab}`);
+    const strip = active?.parentElement;
+    if (active && strip && strip.scrollWidth>strip.clientWidth) {
+      active.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  }, [tab,id]);
   useLayoutEffect(() => {
     if (covered || !returnTo.current) return;
     const {trigger, scrollTop} = returnTo.current;
@@ -145,7 +156,7 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
     catch (e) { notify((e as Error).message, true); } finally { setBusy(''); }
   }
   return <>
-    <Modal title="设置" onClose={onClose} suspended={covered} wide variant="center" className="modal--settings">
+    <Modal title="设置" onClose={onClose} suspended={covered} wide variant="center" className={'modal--settings'+(tab==='channels'?' modal--settings-notices':'')}>
     <div className="settings">
     <div className="settings__tabs" role="tablist" aria-label="设置分组" onKeyDown={moveTab}>
       {visibleGroups.map(([key, label, Icon]) => <button type="button" key={key} id={`${id}-${key}`} role="tab" tabIndex={tab===key?0:-1} aria-selected={tab===key} aria-controls={`${id}-panel`} onClick={()=>selectTab(key)}><Icon size={16} aria-hidden="true"/>{label}</button>)}
@@ -154,27 +165,38 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
     {tab==='display' && <DisplaySettings viewer={dashboard.viewer?.id}/>}
     <section hidden={tab !== 'channels'} className="settings__section channel-workspace" aria-labelledby="channels-title">
       <div className="channel-workspace__header"><h2 id="channels-title">通知渠道</h2><div className="channel-workspace__actions">
-        <button className="button" onClick={event=>enter(event.currentTarget,()=>setChannelModal('new'))}><Plus size={16} />添加渠道</button>
+        <button className="button button--primary" onClick={event=>enter(event.currentTarget,()=>setChannelModal('new'))}><Plus size={16} />添加渠道</button>
         {dashboard.channels.length > 0 && <button className="text-button" onClick={event=>enter(event.currentTarget,onOpenConnectionTests)}>测试历史<ChevronRight size={15}/></button>}
       </div></div>
+      <p className="nc-intro">{dashboard.channels.length ? '新渠道需在对应提醒中选中。服务受理后，请在接收端核对。' :
+        '选一个接收方式，按指引完成测试，再决定哪些提醒要发到这里。'}</p>
+      {(!!dashboard.fundHoldings?.length || !!dashboard.movement?.fundChannels?.length) && dashboard.movement && <FundNotifications preferences={dashboard.movement} channels={dashboard.channels}
+        onSaved={prefs=>{
+          if (!prefs.fundChannels?.length && !dashboard.fundHoldings?.length) setClosedFundVersion(prefs.version);
+          onSaved();
+        }} onReload={()=>onSaved()} onAdd={trigger=>enter(trigger,()=>setChannelModal('new'))}/>}
+      {closedFundVersion !== undefined && closedFundVersion === dashboard.movement?.version && !dashboard.fundHoldings?.length &&
+        <p className="nc-intro" role="status">基金波动外发已关闭。</p>}
       {dashboard.channels.length ? <div className="channel-grid">{dashboard.channels.map(channel => {
         const email = channel.kind === 'email';
         const preview = email && Boolean(channel.config.preview);
-        const provider = email ? preview ? '仅预览' : channel.config.transport === 'emailjs' ? 'EmailJS' : 'SMTP' : channel.kind === 'feishu' ? '飞书群机器人' : '签名 Webhook';
+        const provider = email ? preview ? '仅预览' : channel.config.transport === 'emailjs' ? 'EmailJS' : 'SMTP' : channelNames[channel.kind];
         const boundRules = dashboard.rules.filter(rule => rule.channelIds.includes(channel.id)).length;
         const boundReport = dashboard.settings.reportChannelIds.includes(channel.id);
-        const binding = [boundRules ? `${boundRules} 条规则` : '', boundReport ? '定时报告' : ''].filter(Boolean).join('、');
+        const indexCount = dashboard.indexPlans?.filter(plan=>plan.channelId===channel.id).length;
+        const fund = dashboard.movement?.fundChannels?.some(c=>c.id===channel.id);
+        const binding = [fund ? '基金波动' : '', indexCount ? indexCount+' 个指数计划' : '',boundRules ? `${boundRules} 条规则` : '', boundReport ? '定时报告' : ''].filter(Boolean).join('、');
         const issues = channel.activeDeliveryIssues ?? 0;
         return <article key={channel.id} className="channel-tile" aria-labelledby={`channel-${channel.id}`}>
           <header className="channel-tile__head">
-            <span className="channel-tile__icon" aria-hidden="true">{email ? <Mail size={21} /> : <Webhook size={21} />}</span>
-            <div><h3 id={`channel-${channel.id}`}>{channel.name}</h3><p>{provider}</p></div>
+            <span className="channel-tile__icon" aria-hidden="true"><ChannelIcon kind={channel.kind} size={21}/></span>
+            <div><h3 id={`channel-${channel.id}`}>{channel.name}</h3><p>{isPushKind(channel.kind) ? (provider===channel.name?'':provider+' · ')+(channel.config.details?'含正文':'隐藏详情') : provider}</p></div>
             <button className="button button--icon button--ghost channel-tile__delete" aria-label={`删除 ${channel.name}`} onClick={() => void removeChannel(channel)}><Trash2 size={16} /></button>
           </header>
           <div className="channel-tile__meta">
             {email && !preview && <span className="channel-tile__recipient"><Mail size={14} aria-hidden="true" />{String(channel.config.to || '尚未设置收件人')}</span>}
             <span className="channel-tile__enabled" data-enabled={channel.enabled}>{channel.enabled ? '已启用' : '已停用'}</span>
-            <span>{binding ? `已绑定 ${binding}` : '尚未绑定规则或报告'}</span>
+            <span>{binding ? `已绑定 ${binding}` : '可在提醒或报告中选择'}</span>
           </div>
           {issues > 0 && <button className="channel-tile__issue" onClick={event=>enter(event.currentTarget,()=>onOpenDeliveryIssues(channel.id))}><CircleAlert size={16} aria-hidden="true"/><span>{issues} 条投递待处理</span><ChevronRight size={15} aria-hidden="true"/></button>}
           <ChannelConnection channel={channel} saved={dashboard.channelTests?.[channel.id]} local={channelTests[channel.id]} account={emailChecks[channel.id]}
@@ -182,7 +204,7 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
             onEdit={(edited,trigger)=>enter(trigger,()=>setChannelModal(edited))}
             onOpenTestEvent={(test,trigger)=>enter(trigger,()=>onOpenTestEvent(test))}/>
         </article>;
-      })}</div> : <p className="channel-workspace__empty">还没有通知渠道。添加后，可在提醒规则中选择它。</p>}
+      })}</div> : <ChannelCatalog choose={(kind,trigger)=>enter(trigger,()=>setChannelModal(kind))}/>}
       {otherIssues > 0 && <button className="text-button" onClick={event=>enter(event.currentTarget,()=>onOpenDeliveryIssues())}>其他投递待处理（{otherIssues}）<ChevronRight size={15}/></button>}
     </section>
     <form id={`${id}-form`} hidden={!editable} onSubmit={save} className="settings__form"><ErrorBox message={error} />
@@ -206,7 +228,7 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
           <button type="button" aria-pressed={settings.reportFrequency === 'weekly'} onClick={() => update('reportFrequency', 'weekly')}>每周日</button>
         </div>
         <ChannelPicker channels={dashboard.channels} selectedIds={settings.reportChannelIds} onChange={ids => update('reportChannelIds', ids)} label="报告发送到" onChannelSaved={()=>onSaved()} />
-        <button type="button" className="text-button" onClick={event=>enter(event.currentTarget,()=>{setCreateReportChannel(true);setChannelModal('new');})}>配置邮件发件渠道</button>
+        <button type="button" className="text-button" onClick={event=>enter(event.currentTarget,()=>{setCreateReportChannel(true);setChannelModal('new');})}>添加通知渠道</button>
         <p className="form-note">{notificationPlan(dashboard.channels, settings.reportChannelIds).description}</p>
       </section>}
     </form>
@@ -228,7 +250,8 @@ export default function Settings({ dashboard, onClose, suspended = false, onSave
     </footer>}
     </div>
     </Modal>
-    {channelModal && <ChannelForm channel={channelModal === 'new' ? undefined : channelModal} backLabel={createReportChannel?'返回定时报告':'返回通知渠道'} onClose={() => {setChannelModal(null);setCreateReportChannel(false);}} onSaved={channel=>{
+    {channelModal && <ChannelForm channel={typeof channelModal === 'object' ? channelModal : undefined}
+      initialKind={typeof channelModal === 'string' && channelModal!=='new' ? channelModal : undefined} backLabel={createReportChannel?'返回定时报告':'返回通知渠道'} onClose={() => {setChannelModal(null);setCreateReportChannel(false);}} onSaved={channel=>{
       if(createReportChannel && channel.enabled) setSettings(current=>({...current,reportChannelIds:[...new Set([...current.reportChannelIds,channel.id])]}));
       onSaved();
     }} />}

@@ -1,6 +1,6 @@
 import { Decimal } from 'decimal.js';
 import type { AssetTrend, PositionView } from '../shared/contracts.ts';
-import type { FundView } from '../shared/fund.ts';
+import { navMovementPercent, type FundView } from '../shared/fund.ts';
 import { hasOpenHolding } from '../shared/holding.ts';
 
 const Amount = Decimal.clone({ precision: 96 });
@@ -80,7 +80,7 @@ export function movements(rows:PortfolioRow[],threshold:number,
       if(needsReview || failedAt || nav.event || recent[0]?.day!==nav.day || !recent[1])continue;
       const difference=new Amount(nav.value).minus(recent[1].value);
       value=difference.mul(row.quantity);
-      percent=nav.change??difference.div(recent[1].value).mul(100).toFixed(2);
+      percent=navMovementPercent(nav,recent[1]);
       day=nav.day;
       basis='净值较前一期';
     } else {

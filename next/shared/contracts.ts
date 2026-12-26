@@ -33,8 +33,8 @@ export interface RuleEvaluationReceipt {
   cooldownUntil?: string;
 }
 export interface RuleState { id: string; ruleVersion: number; positionVersion: number; observationKey?: string; conditionKey?: string; stepAnchor?: string | null; previousValue: string | null; previousMatched: boolean | null; lastObservedAt: string | null; lastTriggeredAt: string | null; peakPrice: string | null; peakProfit: string | null; fired: boolean; sequence: number; evaluation?: RuleEvaluationReceipt; }
-export interface EventRecord { id: string; kind: 'rule' | 'index' | 'external' | 'test' | 'report'; title: string; body: string; occurredAt: string; ruleId?: string; positionId?: string; evidence: Record<string, unknown>; channelIds: string[]; }
-export interface Delivery { id: string; eventId: string; channelId: string; status: 'pending' | 'sending' | 'accepted' | 'preview' | 'failed' | 'unknown'; attempts: number; nextAttemptAt: string; lastError?: string; acceptedAt?: string; messageId?: string; preview?: string; leaseUntil?: string; retryChannelVersion?: number; }
+export interface EventRecord { id: string; kind: 'rule' | 'index' | 'movement' | 'external' | 'test' | 'report'; title: string; body: string; occurredAt: string; ruleId?: string; positionId?: string; evidence: Record<string, unknown>; channelIds: string[]; }
+export interface Delivery { id: string; eventId: string; channelId: string; status: 'pending' | 'sending' | 'accepted' | 'preview' | 'failed' | 'unknown'; attempts: number; nextAttemptAt: string; lastError?: string; acceptedAt?: string; messageId?: string; preview?: string; leaseUntil?: string; retryChannelVersion?: number; pushVersion?: number; retryMovementVersion?: number; }
 export interface ChannelTestRecord { event: EventRecord; delivery?: Pick<Delivery, 'id' | 'status' | 'attempts' | 'lastError'>; }
 export interface EmailConnectionCheck {
   status: 'verified' | 'private_key_missing' | 'rejected' | 'limited' | 'unavailable';
@@ -47,7 +47,7 @@ export interface SmtpConnectionCheck {
 export type DeliverySummary = Pick<Delivery, 'id' | 'eventId' | 'channelId' | 'status'> & { lastAttemptAt?: string; failureHttpStatus?: string };
 export interface EventView { id: string; read: boolean; archived: boolean; version: number; updatedAt: string | null; }
 export interface EventPage { events: EventRecord[]; deliveries: DeliverySummary[]; nextCursor: string | null; views?: EventView[]; }
-export interface Channel { deliveryIssues?: number; activeDeliveryIssues?: number; id: string; name: string; kind: 'email' | 'webhook' | 'feishu'; enabled: boolean; config: Record<string, unknown>; version: number; }
+export interface Channel { deliveryIssues?: number; activeDeliveryIssues?: number; id: string; name: string; kind: import('./channels.ts').ChannelKind; enabled: boolean; config: Record<string, unknown>; version: number; }
 export interface AiSettings { enabled: boolean; protocol: 'openai' | 'anthropic'; baseUrl: string; apiKey: string; model: string; timeoutMs: number; dailyLimit: number; officialOnly?: boolean; apiKeyConfigured?: boolean; credentialSource?: 'server' | 'settings'; }
 export interface NewsSettings { enabled: boolean; autoAnalyze: boolean; intervalMinutes: number; maxItems: number; doubleScore: boolean; feeds: Array<{ id: string; name: string; url: string; tier: 'official' | 'media'; keywords: string[] }>; }
 export type ReportPeriod = 'daily' | 'weekly';
@@ -57,7 +57,7 @@ export interface NewsItem extends NewsSource { id: string; title: string; conten
 export interface NewsEvent { id: string; title: string; summary: string; itemIds: string[]; instrumentIds: string[]; topicIds?:string[]; firstSeenAt: string; updatedAt: string; }
 export interface Board { version: number; order: string[]; hiddenIds: string[]; }
 export interface AlertBudget { limit: number; used: number; exhausted: boolean; timezone: string; }
-export interface MovementPreferences { version:number; threshold:number }
+export interface MovementPreferences { version:number; threshold:number; fundChannels?: {id:string;version:number}[] }
 export interface Dashboard { portfolioRevision?:string; hasFundTrades?:boolean; indexPlans?:import('./index-plans.ts').IndexPlan[]; movement?:MovementPreferences; fundHoldings?:import('./fund.ts').FundView[]; previewDay?:string; uiObservation?:boolean; viewer?:AccountViewer; recentEventIds?: string[]; recordsRevision?: string; alertBudgets?: Record<string, AlertBudget>; positions: PositionView[]; instruments: Instrument[]; rules: Rule[]; ruleStates?: RuleState[]; events: EventRecord[]; deliveries: Delivery[]; deliveryIssueCount?: number; activeDeliveryIssueCount?: number; channels: Channel[]; channelTests?: Record<string, ChannelTestRecord>; settings: AppSettings; board: Board; health: Record<string, unknown>; trends?: Record<string, AssetTrend>; }
 export interface AiClient { complete: (input: { system: string; prompt: string; purpose: string; json?: boolean; maxTokens?: number; reasoning?: 'off'; webSearch?: boolean }, onText?: (text: string) => void) => Promise<{ content: string; model: string; cached?: boolean; sources?: Array<{ title: string; url: string }>; searchCalls?: number }>; }
 export interface ListOptions { limit?: number; newestFirst?: boolean; statuses?: string[]; dueBefore?: string; eventId?: string; kind?: string; instrumentId?: string; topicIds?:string[]; }

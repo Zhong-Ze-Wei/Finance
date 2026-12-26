@@ -12,7 +12,7 @@
 - AI 搜索标的：沿用旧版“名称 → TradingView 代码 → 行情/K线 ID → 精确中英文新闻关键词”的识别策略，显示一个首选和最多四个相关备选。行情源核对代码、币种及可辨识的 ETF 类型和产品名称。明确要求的杠杆方向、倍数或已支持的指数名称缺少可核对结果时，可按条件补查联网来源。AI 不可用时使用小型内置目录或交易所代码。
 - A 股/ETF 新浪行情、数字资产 OKX 现货行情；美港股使用 Yahoo 适配。香港基金的柜台以各自代码及交易币种显示。报价保留数据源时间；USDT、USD、CNY 等分别展示。
 - 价格、盈利金额、盈利比例、价格回撤、利润回吐、RSI、均线偏离条件；单次/穿越、首次满足选项、冷却、持久化状态。
-- 服务端邮件（SMTP 或复用旧版 EmailJS）、通用 Webhook、飞书渠道；事件证据、待发送记录、重试和结果查询。邮件预览与实际发送分别标识。
+- 本机通知、微信 PushPlus、Server酱、企业微信、Bark、ntfy、Telegram、邮件、飞书及管理员 Webhook。支持测试回执、投递记录和失败重试。见[通知接入与排错](docs/notifications.md)。
 - 可关闭新闻模块：采集、相关性预筛、结构化分析、来源与事件归组、可选复评分、深度分析、预算与结果复用。
 - 日线规则回放，以及 ETF 和数字资产的单标的策略回测，支持价格、RSI(14) 和 20 日均线偏离。另有基础日报、JSON 导出、旧版卡片导入预览，以及 SQLite 一致性备份。
 
@@ -75,11 +75,15 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 3. 创建提醒并选择通知渠道。默认首次观测只建立基线，后续由未满足转为满足才触发；勾选首次满足选项可改变此行为。
 4. 检查最新行情时点和接口状态。ETF 休市时旧收盘价会保留，但过期报价不触发实时条件；数字资产持续按配置间隔检查。RSI/均线规则还要求日线缓存处于有效取数周期，日线更新失败时暂停这两类判断，价格规则继续独立检查。
 
+### 通知渠道
+
+在「设置 → 通知渠道」选择接收方式，按[接入指引](docs/notifications.md)连接并测试。确认收件后，再在基金波动、指数点位、提醒规则、定时报告或 ETF 订阅里选择渠道。默认不为用户开启外发。新增推送渠道的正式消息默认隐藏持仓和金额。邮件和管理员 Webhook 包含完整内容。
+
 ### 邮件
 
 在通知渠道中创建邮件渠道，关闭“仅预览”，填写 SMTP 主机、端口、TLS 模式、账号/授权码、发件地址与自己的收件地址。常见端口：465 使用直接 TLS；587 通常使用 STARTTLS，是否适用以邮箱服务商配置为准。
 
-先保存，再使用“测试发送”。确认投递记录和收件箱后，把正式规则绑定此渠道。`accepted` 表示 SMTP 服务接受，不表示收件箱已收到或用户已阅读；`preview` 完全没有发送，`unknown` 表示结果不确定，需要先核对再手动重试。测试环境使用本地 SMTP 接收器，不能据此宣称真实邮箱已验证。
+可点「保存并测试」，也能在已保存的渠道点「发送测试邮件」。确认投递记录和收件箱后，把正式规则绑定此渠道。`accepted` 表示 SMTP 服务接受，不表示收件箱已收到或用户已阅读；`preview` 完全没有发送，`unknown` 表示结果不确定，需要先核对再手动重试。测试环境使用本地 SMTP 接收器，不能据此宣称真实邮箱已验证。
 
 ### 新闻模块与 AIHOT
 
@@ -149,6 +153,9 @@ Compose 默认只把主机 `127.0.0.1:3100` 暴露给反向代理或本机访问
 | `POST /api/v1/news/refresh` | 可传 `instrumentId`，只更新当前标的默认信源 |
 | `POST /api/v1/rules` | 创建后台规则 |
 | `POST /api/v1/rules/:id/rearm` | 重新监控已触发的一次性规则，携带当前 version；从下一条新行情开始 |
+| `POST /api/v1/channels/device-key` | 取得当前工作区的 Web Push 应用公钥 |
+| `POST /api/v1/channels/telegram-match` | 匹配专用机器人的近期私聊口令 |
+| `PATCH /api/v1/portfolio/movement` | 设置波动阈值及自选基金通知渠道与版本 |
 | `POST /api/v1/alerts` | 外部脚本提交提醒，按预配置渠道异步发送 |
 | `POST /api/v1/channels/smtp-check` | 管理权限下检查 SMTP 草稿的连接与认证，不提交邮件 |
 | `GET /api/v1/events?limit=20&kind=all&delivery=issues` | 按类型/投递问题分页查询事件，返回当页投递摘要和 nextCursor |
@@ -157,7 +164,7 @@ Compose 默认只把主机 `127.0.0.1:3100` 暴露给反向代理或本机访问
 | `POST /api/v1/strategy-backtests` | 使用已保存标的日线模拟成交和净值 |
 | `GET /api/v1/export` | 导出可检查的业务数据 |
 
-事件分页响应为 `{ events, deliveries, nextCursor }`。`limit` 为1–1000，未传时保持原上限1000；页面使用20。`kind` 可为 all/rule/report/external/test，`delivery` 可为 all/issues；issues仅包括发送失败和结果未知。下一页将 `nextCursor` 原样作为 `cursor`，同时保留原筛选；返回 null 表示结束。事件按发生时间和ID倒序，翻页期间的新消息不会挤动已读页边界。`deliveries` 是当页各渠道的状态摘要，完整投递信息仍通过事件详情接口取得。
+事件分页响应为 `{ events, deliveries, nextCursor }`。`limit` 为1–1000，未传时保持原上限1000；页面使用20。`kind` 可为 all/activity/rule/index/movement/report/external/test，`delivery` 可为 all/issues；issues仅包括发送失败和结果未知。下一页将 `nextCursor` 原样作为 `cursor`，同时保留原筛选；返回 null 表示结束。事件按发生时间和ID倒序，翻页期间的新消息不会挤动已读页边界。`deliveries` 是当页各渠道的状态摘要，完整投递信息仍通过事件详情接口取得。
 
 `POST /alerts` 使用 `Idempotency-Key`：同键同内容返回原事件，同键不同内容产生冲突。提交成功仅表示持久化/入队，需查询投递状态。消息目标必须是事先配置的渠道 ID，不接受调用方临时任意指定收件人。
 
@@ -225,6 +232,8 @@ npm run test:smoke
 node scripts/resource-smoke.ts --seconds 60
 node --env-file-if-exists=.env scripts/check-live.ts
 ```
+
+通知接入的浏览器验收使用独立内存数据库、模拟推送和本地浏览器。先执行 `npm run build -- --base=/finance/`，再执行 `node scripts/check-notifications.mjs`。需要本机 Playwright 和 Chromium，可用 `FINANCE_PLAYWRIGHT_MODULE` 指向已安装的 Playwright 模块入口。覆盖旧版升级、窄屏、横屏、收件失败、绑定与最后一只基金移除后的解绑。
 
 回归测试覆盖同步/版本冲突、规则边界与重启、邮件失败、AI 协议及预算、行情时间与币种、新闻开关与归组等路径，以实际测试文件为准。`test:smoke` 始终启动自己的临时演示数据库和临时端口，验证价格触发、本地邮件预览、重启状态及在线备份恢复，完成后清理；不会连接或修改你正在运行的正式服务。
 

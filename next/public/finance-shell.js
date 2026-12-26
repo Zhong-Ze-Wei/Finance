@@ -116,3 +116,25 @@ self.addEventListener('fetch', event => {
       .then(asset => asset ?? fetch(request)));
   }
 });
+
+self.addEventListener('message', event => {
+  if (event.data === 'finance-push-capability') event.ports[0]?.postMessage('finance-push-v1');
+});
+
+// Only fixed, local destinations are valid. No portfolio data or endpoint goes into the cache.
+self.addEventListener('push', event => {
+  let test = false;
+  try { test = event.data?.json()?.test === true; } catch { /* still show a visible, private notification */ }
+  event.waitUntil(self.registration.showNotification(test ? '持仓观察 · 连接测试' : '持仓观察', {
+    body: test ? '本机可以接收通知了。请回到应用选择要接收的提醒。' : '有一条新通知，轻点查看触发记录。',
+    icon: new URL('holdings-192.png', scope).href,
+    data: { test },
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL(scope.href);
+  target.searchParams.set('notifications', event.notification.data?.test ? 'channels' : 'records');
+  event.waitUntil(self.clients.openWindow(target.href));
+});

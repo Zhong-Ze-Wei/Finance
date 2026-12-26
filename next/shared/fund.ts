@@ -60,6 +60,9 @@ export function changedTradeNav(balance:FundBalance,rows:Nav[]) {
     return observed!==undefined && !new D(observed).eq(row.value);
   });
 }
+export function navMovementPercent(nav: Nav, previous: Nav): string {
+  return nav.change ?? new D(nav.value).minus(previous.value).div(previous.value).mul(100).toFixed(2);
+}
 export function valueFund(balance:FundBalance, series?:NavSeries):FundView {
   const rows=series?.id===balance.code ? series.rows : [];
   const nav=rows.length && rows[0].day>=balance.anchor.day ? rows[0] : balance.anchor;

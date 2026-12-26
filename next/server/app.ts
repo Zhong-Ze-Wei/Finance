@@ -30,6 +30,9 @@ import { dailyBarsAroundTime, dailyPageForAnchor, rememberOlderDailyPage, mainla
 import { triggerPriceContext } from './trigger-price-context.ts';
 import { MAX_RESEARCH_ARTICLES } from '../shared/research.ts';
 import { addNewsTopic, newsTopics, removeNewsTopic } from './news-topics.ts';
+import { chooseFundChannels, readMovement } from './fund-alerts.ts';
+import { matchTelegram, pairingRequest } from './push-channels.ts';
+import { publicDeviceKey, validateDeviceBinding } from './device-push.ts';
 import { checkSmtpConnection, createDeliveryService, enqueueEvent, redactChannel, validateChannel } from './notifications.ts';
 import { checkEmailJs } from './emailjs.ts';
 import { backtestStrategy, strategyInputs } from './strategy-backtest.ts';
@@ -472,8 +475,7 @@ export function createApplication(options: Options) {
     res.json(result);
   }));
   function movementPreferences() {
-    const pref=store.get<{threshold:number;version:number}>('prefs','portfolio-movement');
-    return {threshold:pref?.threshold??2,version:pref?.version??0};
+    return readMovement(store);
   }
   app.patch('/api/v1/portfolio/movement',(req,res)=>{
     const threshold=req.body?.threshold;
@@ -481,7 +483,8 @@ export function createApplication(options: Options) {
     const saved=store.transaction(()=>{
       const before=movementPreferences();
       checkVersion(req.body?.version,before.version);
-      const next={threshold,version:before.version+1};
+      const fundChannels = req.body?.fundChannels === undefined ? before.fundChannels : chooseFundChannels(store, req.body.fundChannels);
+      const next={threshold,version:before.version+1,...(threshold && fundChannels?.length && {fundChannels})};
       store.put('prefs',{id:'portfolio-movement',...next});
       return next;
     });
@@ -892,6 +895,21 @@ export function createApplication(options: Options) {
     const id = String(req.params.id), rule = store.get<Rule>('rules', id); if (!rule) throw new AppError('规则不存在', 404); checkVersion(req.query.version, rule.version);
     store.transaction(() => { store.remove('rules', id); store.remove('ruleStates', id); }); res.json({ ok: true });
   });
+  let lastTelegramLookup = -Infinity, matchingTelegram = false;
+  app.post('/api/v1/channels/telegram-match', tracked(async (req, res) => {
+    if (getSettings(store).demoMode) throw new AppError('演示模式无法匹配 Telegram 私聊。');
+    const at = now();
+    const input = pairingRequest(req.body);
+    if (matchingTelegram || at.getTime() - lastTelegramLookup < 10000) throw new AppError('请等待 10 秒再匹配私聊。', 429);
+    lastTelegramLookup = at.getTime();
+    matchingTelegram = true;
+    try {
+      res.set('Cache-Control', 'no-store').json(await matchTelegram(input, at, options.fetchImpl ?? fetch));
+    } finally { matchingTelegram = false; }
+  }));
+  app.post('/api/v1/channels/device-key', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ publicKey: publicDeviceKey(store) });
+  });
   app.get('/api/v1/channels', (_req, res) => res.json({ channels: safeChannels() }));
   app.post('/api/v1/channels/smtp-check', tracked(async (req, res) => {
     if (getSettings(store).demoMode) throw new AppError('演示模式不可连接 SMTP 服务器', 400);
@@ -927,7 +945,20 @@ export function createApplication(options: Options) {
     const result = await checkEmailJs(channel.config,options.fetchImpl ?? fetch);
     res.set('Cache-Control','no-store').json({...result,checkedAt:checkedAt.toISOString()});
   }));
-  app.post('/api/v1/channels', (req, res) => { if (store.list('channels').length >= 20) throw new AppError('最多 20 个通知渠道'); const channel = validateChannel(req.body); if(options.memberId)checkMemberChannel(channel); store.put('channels', channel); res.status(201).json(redactChannel(channel)); });
+  function saveChannel(input: Record<string, unknown>, previous?: Channel) {
+    const channel = validateChannel(input, previous);
+    if (options.memberId) checkMemberChannel(channel);
+    if (channel.kind === 'webpush') validateDeviceBinding(store, channel);
+    store.put('channels', channel);
+    return redactChannel(channel);
+  }
+  app.post('/api/v1/channels', (req, res) => {
+    const channel = store.transaction(() => {
+      if (store.list('channels').length >= 20) throw new AppError('最多 20 个通知渠道');
+      return saveChannel(req.body);
+    });
+    res.status(201).json(channel);
+  });
   app.post('/api/v1/channels/:id/recipients', (req,res) => {
     const sender = store.get<Channel>('channels',String(req.params.id));
     if (!sender?.enabled || sender.kind !== 'email' || sender.config.preview) throw new AppError('请选择已启用的发件渠道',409);
@@ -945,9 +976,26 @@ export function createApplication(options: Options) {
     store.put('channels',channel);
     res.status(201).json(redactChannel(channel));
   });
-  app.patch('/api/v1/channels/:id', (req, res) => { const old = store.get<Channel>('channels', String(req.params.id)); if (!old) throw new AppError('渠道不存在', 404); checkVersion(req.body.version, old.version); const channel = validateChannel(req.body, old); if(options.memberId)checkMemberChannel(channel); store.put('channels', channel); res.json(redactChannel(channel)); });
+  app.patch('/api/v1/channels/:id', (req, res) => {
+    const saved = store.transaction(() => {
+      const old = store.get<Channel>('channels', String(req.params.id));
+      if (!old) throw new AppError('渠道不存在', 404);
+      checkVersion(req.body?.version, old.version);
+      return saveChannel(req.body, old);
+    });
+    res.json(saved);
+  });
   app.delete('/api/v1/channels/:id', (req, res) => {
-    const id = String(req.params.id), channel = store.get<Channel>('channels', id); if (!channel) throw new AppError('渠道不存在', 404); checkVersion(req.query.version, channel.version); if (indices.plans().some(plan=>plan.channelId===id)) throw new AppError('请先从指数点位计划移除此渠道',409); if (store.list<Rule>('rules').some(r => r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id) || store.list<Subscription>('screenSubscriptions').some(s=>s.enabled && s.channelIds.includes(id))) throw new AppError('请先从规则、报告和 ETF 订阅中移除此渠道', 409);
+    const id = String(req.params.id);
+    const channel = store.get<Channel>('channels', id);
+    if (!channel) throw new AppError('渠道不存在', 404);
+    checkVersion(req.query.version, channel.version);
+    if (movementPreferences().fundChannels?.some(c=>c.id===id)) throw new AppError('请先从持仓波动的基金通知中移除此渠道',409);
+    if (indices.plans().some(plan=>plan.channelId===id)) throw new AppError('请先从指数点位计划移除此渠道',409);
+    if (store.list<Rule>('rules').some(r=>r.channelIds.includes(id)) || getSettings(store).reportChannelIds.includes(id) ||
+        store.list<Subscription>('screenSubscriptions').some(s=>s.enabled && s.channelIds.includes(id))) {
+      throw new AppError('请先从规则、报告和 ETF 订阅中移除此渠道', 409);
+    }
     store.remove('channels', id); res.json({ ok: true });
   });
   app.post('/api/v1/channels/:id/test', tracked(async (req, res) => {
@@ -1002,12 +1050,22 @@ export function createApplication(options: Options) {
         throw new AppError('渠道配置已更改，请从通知设置发起新测试', 409, 'TEST_CONFIGURATION_CHANGED');
       }
       const expected = req.body?.expected;
+      const movement = event.kind === 'movement' ? readMovement(store) : undefined;
+      if (movement && (!movement.threshold || !movement.fundChannels?.some(c=>c.id===channel.id && c.version===channel.version) ||
+          (movement.version!==event.evidence.movementVersion && !expected))) {
+        throw new AppError('请先在基金波动通知中确认当前渠道，再核对重试。',409,'CHANNEL_CHANGED');
+      }
+      if (delivery.pushVersion !== undefined && delivery.pushVersion !== channel.version && !expected) {
+        throw new AppError('请先确认新的接收渠道，再重试这条通知。', 409, 'DELIVERY_CHANGED');
+      }
       if (expected !== undefined && (!expected || expected.channelVersion!==channel.version || expected.attempts!==delivery.attempts || expected.status!==delivery.status)) {
         throw new AppError('渠道配置或投递状态已更新，请重新核对后再重试',409,'DELIVERY_CHANGED');
       }
       store.put<Delivery>('deliveries', {
         ...delivery, status: 'pending', nextAttemptAt: now().toISOString(), lastError: undefined,
         leaseUntil: undefined, acceptedAt: undefined, messageId: undefined, preview: undefined,
+        ...(movement && { retryMovementVersion: movement.version }),
+        ...(delivery.pushVersion !== undefined && {pushVersion: channel.version}),
         retryChannelVersion:expected===undefined ? undefined : channel.version,
       });
     });

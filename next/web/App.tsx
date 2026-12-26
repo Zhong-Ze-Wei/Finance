@@ -1,3 +1,4 @@
+import { ChannelAccess } from './channel-access.ts';
 import PortfolioHome from './PortfolioHome.tsx';
 import { configureUsage,track } from './usage.ts';
 import {chartPeriods, supportsExtendedDailyHistory, type BarInterval} from '../shared/chart-periods.ts';
@@ -206,6 +207,18 @@ export default function App() {
   const [reportPreviewOpen,setReportPreviewOpen]=useState(false);
   const [strategyOpen,setStrategyOpen]=useState<{id?:string}|null>(null);
   const [boardOpen, setBoardOpen] = useState(false), [settingsOpen, setSettingsOpen] = useState<SettingsTab | null>(null), [recordsOpen, setRecordsOpen] = useState<{mode:'issues'|'tests';channelId?:string}|null>(null);
+  useEffect(() => {
+    if (!dashboard || authRequired) return;
+    const url = new URL(location.href);
+    const destination = url.searchParams.get('notifications');
+    if (destination === 'channels') setSettingsOpen('channels');
+    else if (destination === 'records') {
+      setReminderRecordsMode('inbox');
+      setReminderView('records');
+    } else return;
+    url.searchParams.delete('notifications');
+    history.replaceState(history.state, '', url);
+  }, [Boolean(dashboard), authRequired]);
   const [eventDetail, setEventDetail] = useState<EventDetailSelection | null>(null), [replay, setReplay] = useState<{ rule: Rule; result: unknown } | null>(null);
   const [chartIntervals, setChartIntervals] = useState<Record<string, BarInterval>>({});
   const [chart, setChart] = useState<ChartState | null>(null);
@@ -785,7 +798,7 @@ export default function App() {
   }
   function applySavedChannel(channel: Channel) {
     dashboardRequest.current.invalidate();
-    setDashboard(previous=>previous ? {...previous,channels:[...previous.channels.filter(item=>item.id!==channel.id),channel]} : previous);
+    setDashboard(previous=>previous && previous.viewer?.id===dashboard?.viewer?.id ? {...previous,channels:[...previous.channels.filter(item=>item.id!==channel.id),channel]} : previous);
     void load();
   }
   function applySavedRule(saved: Rule, state?: RuleState) {
@@ -868,7 +881,8 @@ export default function App() {
         <Bell size={18} aria-hidden="true"/><div><strong>通知投递需检查</strong><p>{deliveryNotice}</p></div>
         <button className="button" type="button" onClick={() => setSettingsOpen('channels')}>通知渠道</button>
       </div>}</>;
-  return <div className={home?'app app--holdings':'app'}>
+  return <ChannelAccess.Provider value={{member: dashboard.viewer?.role === 'member', demo: dashboard.settings.demoMode, added: applySavedChannel}}>
+    <div className={home?'app app--holdings':'app'}>
     <header className="app-header">
       <div className="app-brand"><span className="app-brand__mark" aria-hidden="true"><ChartNoAxesCombined size={19}/></span><h1>持仓观察</h1></div>
       {!dashboard.settings.demoMode && <nav className="app-views" aria-label="主要页面">
@@ -1101,8 +1115,9 @@ ${sourceError}`} />}
     {recordsOpen && <NotificationCenter dashboard={dashboard} initialMode={recordsOpen.mode} channelId={recordsOpen.channelId}
       detailOpen={Boolean(eventDetail)} onClose={()=>setRecordsOpen(null)} onOpenEvent={openEventDetail} />}
     {strategyOpen && <StrategyBacktest positions={dashboard.positions} initialId={strategyOpen.id} onClose={() => setStrategyOpen(null)} />}
-    {reminderView && <Modal title="提醒" onClose={()=>{setReminderView(null);setReminderRecordsMode(null);}} suspended={reminderHasDetail}
+    {reminderView && <Modal title="提醒" onClose={()=>{setReminderView(null);setReminderRecordsMode(null);}} suspended={reminderHasDetail || !!settingsOpen}
       wide variant="center" className="rule-inventory notification-center modal--reminders">
+      <div className="nc-reminder-nav">
       <div className="reminder-tabs" role="tablist" aria-label="提醒导航" onKeyDown={event=>{
         if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
         event.preventDefault();
@@ -1115,6 +1130,8 @@ ${sourceError}`} />}
           aria-controls={`reminders-panel-${view}`} onClick={()=>showReminderView(view)}>
           {view==='rules'?'提醒规则':'触发记录'}{view==='records' && failures>0&&<span className="count count--danger">{failures}</span>}
         </button>)}
+      </div>
+      <button type="button" className="text-button" onClick={e=>{e.currentTarget.focus({preventScroll:true});setSettingsOpen('channels');}}>通知渠道</button>
       </div>
       <div role="tabpanel" aria-labelledby="reminders-tab-rules" id="reminders-panel-rules" hidden={reminderView!=='rules'}>
         <RuleInventory dashboard={dashboard} marketFor={ruleMarket} busy={busy} onNew={() => setRuleForm('new')} onToggle={(rule, enabled) => void toggleRule(rule, enabled)} onReplay={rule => void runReplay(rule)} onEdit={setRuleForm} onDelivery={openRuleDelivery} onOpenTrigger={openRuleTrigger} onDelete={rule => void removeRule(rule)} onRearm={rearmRule} />
@@ -1151,5 +1168,5 @@ ${sourceError}`} />}
     {analysis && analysis.id === currentId && <ChartAnalysis key={analysis.id} position={analysis} onClose={()=>setAnalysis(null)}/>}
     </Suspense></DeferredPanelBoundary>
     {toast && <div className={`toast${toast.error?' toast--error':''}${toast.assetId?' toast--asset':''}`} role={toast.error ? 'alert' : 'status'}>{toast.error ? <Bell size={18} /> : <Check size={18} />}<span>{toast.message}</span>{addedAsset && <button type="button" className="button button--ghost toast__action" onClick={()=>toMarket(addedAsset)}>查看图表</button>}<button className="button button--icon" aria-label="关闭提示" onClick={() => setToast(null)}><X size={16} /></button></div>}
-  </div>;
+  </div></ChannelAccess.Provider>;
 }

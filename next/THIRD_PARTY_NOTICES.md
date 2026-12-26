@@ -95,3 +95,11 @@ SOFTWARE.
 ## Home screen icons
 
 The build uses [@resvg/resvg-js](https://github.com/thx/resvg-js) under MPL-2.0 to render PNG icons from the project’s SVG. The renderer runs only in the build and development environments.
+
+## Notifications
+
+[web-push 4.0.0](https://github.com/web-push-libs/web-push) is an unmodified server dependency
+licensed under [MPL-2.0](https://www.mozilla.org/MPL/2.0/). The npm package includes the server source.
+[Apprise](https://github.com/caronc/apprise) and [Notify](https://github.com/nikoksr/notify)
+were architecture references. Provider integrations use the documented HTTP interfaces.
+See [notification channels](docs/adr/0025-notification-channels.md).

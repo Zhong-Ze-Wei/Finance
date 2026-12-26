@@ -257,7 +257,7 @@ export default function PortfolioHome({ dashboard, account, onAccount, currency,
         funds={activity==='all'?(dashboard.fundHoldings??[]):personalFunds}
         masked={masked} close={()=>openActivity(null)} reload={book.reload} done={saved}/>
     </Suspense>}
-    {movementOpen && <MovementPanel preferences={preferences} changes={changes} onSaved={onMovementSaved} onReload={onReload} money={money}
+    {movementOpen && <MovementPanel channels={dashboard.channels} hasFunds={!!dashboard.fundHoldings?.length || !!preferences.fundChannels?.length} preferences={preferences} changes={changes} onSaved={onMovementSaved} onReload={onReload} money={money}
       masked={masked} onClose={()=>setMovementOpen(false)} plans={plans}
       onLevels={()=>{setMovementOpen(false);choose('levels');}}
       onRules={records=>{setMovementOpen(false);onReminderRules(records);}}

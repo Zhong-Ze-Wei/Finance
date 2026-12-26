@@ -4,11 +4,17 @@ import nodemailer from 'nodemailer';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
-import type { Channel, Delivery, EventRecord, SmtpConnectionCheck, StoreLike } from '../shared/contracts.ts';
+import type { Channel, Delivery, EventRecord, MovementPreferences, SmtpConnectionCheck, StoreLike } from '../shared/contracts.ts';
 import { AppError, textField } from './domain.ts';
+import { channelNames, isPushKind } from '../shared/channels.ts';
+import { pushConfig, sendPush } from './push-channels.ts';
 import { sendEmailJs } from './emailjs.ts';
 
 export function redactChannel(channel: Channel): Channel {
+  if (isPushKind(channel.kind)) return { ...channel, config: {
+    secretConfigured: Boolean(channel.config.secret), destinationConfigured: Boolean(channel.config.destination),
+    deviceConfigured: Boolean(channel.config.subscription), details: channel.config.details === true, link: channel.config.link === true,
+  } };
   const config = { ...channel.config };
   for (const key of ['password', 'secret', 'publicKey', 'privateKey']) { config[`${key}Configured`] = Boolean(config[key]); config[key] = ''; }
   // Webhook URLs often carry bearer secrets. Return a masked form and retain it on edit.
@@ -16,13 +22,17 @@ export function redactChannel(channel: Channel): Channel {
   return { ...channel, config };
 }
 export function validateChannel(input: Record<string, unknown>, previous?: Channel): Channel {
+  if (!input || Array.isArray(input) || typeof input!=='object') throw new AppError('渠道配置无效');
   const kind = String(input.kind ?? previous?.kind ?? 'email');
-  if (!['email', 'webhook', 'feishu'].includes(kind)) throw new AppError('不支持的通知渠道');
+  if (previous && previous.kind !== kind) throw new AppError('不能更改已有渠道的类型，请另建渠道');
+  if (!isPushKind(kind) && !['email', 'webhook', 'feishu'].includes(kind)) throw new AppError('不支持的通知渠道');
   const raw = input.config ?? {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new AppError('渠道配置无效');
-  const config: Record<string, unknown> = { ...(previous?.config ?? {}), ...(raw as object) };
-  for (const key of ['password', 'secret', 'url', 'publicKey', 'privateKey']) if (config[key] === '' && previous?.kind === kind && previous.config[key]) config[key] = previous.config[key];
-  if (kind === 'email') {
+  let config: Record<string, unknown> = { ...(previous?.config ?? {}), ...(raw as object) };
+  for (const key of ['password', 'secret', 'url', 'publicKey', 'privateKey', 'destination']) if (config[key] === '' && previous?.kind === kind && previous.config[key]) config[key] = previous.config[key];
+  if (isPushKind(kind)) {
+    config = pushConfig(kind, config);
+  } else if (kind === 'email') {
     config.transport = config.transport ?? 'smtp';
     if (!['smtp', 'emailjs'].includes(String(config.transport))) throw new AppError('不支持的邮件服务');
     config.preview = config.preview !== false;
@@ -57,10 +67,11 @@ export function validateChannel(input: Record<string, unknown>, previous?: Chann
     try { url = new URL(String(config.url)); } catch { throw new AppError('Webhook 地址无效'); }
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new AppError('Webhook 仅支持 HTTP(S)，凭据请使用签名字段');
     if (kind === 'feishu' && (url.protocol !== 'https:' || !['open.feishu.cn', 'open.larksuite.com'].includes(url.hostname))) throw new AppError('飞书机器人地址必须属于飞书官方域名');
+    if (kind === 'feishu') config.details = config.details === true || (previous?.kind === 'feishu' && config.details === undefined);
     if (config.secret !== undefined && (typeof config.secret !== 'string' || config.secret.length > 2000)) throw new AppError('签名密钥无效');
   }
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') throw new AppError('渠道开关无效');
-  return { id: previous?.id ?? randomUUID(), name: textField(input.name ?? previous?.name ?? '邮件通知', '渠道名称', 100), kind: kind as Channel['kind'], enabled: Boolean(input.enabled ?? previous?.enabled ?? true), config, version: (previous?.version ?? 0) + 1 };
+  return { id: previous?.id ?? randomUUID(), name: textField(input.name ?? previous?.name ?? (isPushKind(kind) ? channelNames[kind] : '邮件通知'), '渠道名称', 100), kind: kind as Channel['kind'], enabled: Boolean(input.enabled ?? previous?.enabled ?? true), config, version: (previous?.version ?? 0) + 1 };
 }
 const privateNetworks = new BlockList();
 for (const [address, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['100.64.0.0', 10], ['224.0.0.0', 4], ['240.0.0.0', 4]] as const) privateNetworks.addSubnet(address, prefix, 'ipv4');
@@ -82,7 +93,8 @@ export function enqueueEvent(store: StoreLike, event: EventRecord): EventRecord 
     for (const channelId of [...new Set(event.channelIds)]) {
       const channel = store.get<Channel>('channels', channelId);
       if (!channel) continue;
-      store.put<Delivery>('deliveries', { id: `${event.id}:${channelId}`, eventId: event.id, channelId, status: 'pending', attempts: 0, nextAttemptAt: event.occurredAt });
+      store.put<Delivery>('deliveries', { id: `${event.id}:${channelId}`, eventId: event.id, channelId, status: 'pending', attempts: 0, nextAttemptAt: event.occurredAt,
+        ...(isPushKind(channel.kind) && {pushVersion: channel.version}) });
     }
     return event;
   });
@@ -134,6 +146,10 @@ export function createDeliveryService(options: {
     const config = channel.config;
     const plain = `${event.title}\n\n${event.body}\n\n事件编号：${event.id}`;
     if (preview) return { status: 'preview', acceptedAt: now().toISOString(), preview: plain, messageId: `preview:${delivery.id}` };
+    if (isPushKind(channel.kind)) {
+      const result = await sendPush(store, channel.kind, channel, event, options.fetchImpl ?? fetch);
+      return result.status === 'accepted' ? { ...result, acceptedAt: now().toISOString() } : result;
+    }
     if (channel.kind === 'email') {
       if (config.transport === 'emailjs') {
         const result = await sendEmailJs(config, event.title, plain, options.fetchImpl ?? fetch);
@@ -159,7 +175,8 @@ export function createDeliveryService(options: {
     await verifyWebhookUrl(url, options.allowPrivateWebhooks);
     const timestamp = Math.floor(now().getTime() / 1000).toString();
     let payload: unknown = { schemaVersion: 1, event };
-    if (channel.kind === 'feishu') payload = { msg_type: 'text', content: { text: plain }, ...(config.secret ? { timestamp, sign: createHmac('sha256', `${timestamp}\n${config.secret}`).update('').digest('base64') } : {}) };
+    if (channel.kind === 'feishu') payload = { msg_type: 'text', content: { text: event.kind === 'test' ? '持仓观察 · 通知连接测试' :
+      config.details === false ? '持仓观察 · 有一条新通知，请登录查看触发记录。' : plain }, ...(config.secret ? { timestamp, sign: createHmac('sha256', `${timestamp}\n${config.secret}`).update('').digest('base64') } : {}) };
     const body = JSON.stringify(payload);
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Observer-Event-Id': event.id, 'X-Observer-Timestamp': timestamp };
     if (config.secret && channel.kind === 'webhook') headers['X-Observer-Signature'] = createHmac('sha256', String(config.secret)).update(`${timestamp}.${body}`).digest('hex');
@@ -199,11 +216,19 @@ export function createDeliveryService(options: {
         if (!channel || !event || !channel.enabled) {
           store.put('deliveries', { ...candidate, status: 'failed', lastError: '通知渠道不存在或已停用' }); continue;
         }
+        if (event.kind === 'movement') {
+          const pref = store.get<MovementPreferences>('prefs', 'portfolio-movement');
+          if (!pref?.threshold || pref.version !== (candidate.retryMovementVersion ?? event.evidence.movementVersion) ||
+              !pref.fundChannels?.some(c => c.id === channel.id && c.version === channel.version)) {
+            store.put('deliveries', { ...candidate, status: 'failed', lastError: '基金波动提醒或渠道已变化，旧通知已取消。' });
+            continue;
+          }
+        }
         if(event.kind==='index') {
           const plan=store.get<IndexPlan>('indexPlans',String(event.evidence.indexCode));
           if(!plan?.enabled || plan.generation!==event.evidence.generation || plan.channelId!==channel.id ||
-             channel.kind!=='email' || channel.version!==event.evidence.channelVersion) {
-            store.put('deliveries',{...candidate,status:'failed',lastError:'指数计划或收件渠道已变更，旧邮件已取消。'});continue;
+             channel.version!==event.evidence.channelVersion) {
+            store.put('deliveries',{...candidate,status:'failed',lastError:'指数计划或收件渠道已变更，旧通知已取消。'});continue;
           }
         }
         if (event.kind === 'report' && typeof event.evidence.screenId === 'string') {
@@ -215,6 +240,10 @@ export function createDeliveryService(options: {
         }
         if (event.kind === 'test' && Number.isInteger(event.evidence.channelVersion) && event.evidence.channelVersion !== channel.version) {
           store.put('deliveries', { ...candidate, status: 'failed', lastError: '渠道配置已更改，未发送旧配置的测试。请测试当前渠道。' }); continue;
+        }
+        if (candidate.pushVersion !== undefined && candidate.pushVersion !== channel.version) {
+          store.put('deliveries', { ...candidate, status: 'failed', lastError: '通知渠道已修改，旧消息未发送。请核对接收方后再重试。' });
+          continue;
         }
         if (candidate.retryChannelVersion !== undefined && candidate.retryChannelVersion !== channel.version) {
           store.put('deliveries', {...candidate,status:'failed',lastError:'确认重试后渠道已修改，请重新核对当前渠道。'});

@@ -1,4 +1,5 @@
 import { Decimal } from 'decimal.js';
+import { queueFundMovement } from './fund-alerts.ts';
 import { AppError } from './domain.ts';
 import { changedTradeNav, sixDigits, valueFund, type FundBalance, type FundListing, type Nav, type NavSeries } from '../shared/fund.ts';
 import type { StoreLike } from '../shared/contracts.ts';
@@ -198,7 +199,11 @@ export function fundService(store:StoreLike,now:()=>Date,fetcher:typeof fetch=fe
       try {
         const fresh=await feed.nav(code,at);
         if(!active())return;
-        if(list().some(row=>row.code===code))saveNav(store,fresh);
+        if(list().some(row=>row.code===code))store.transaction(()=>{
+          const oldDay=stored(code)?.rows[0]?.day;
+          saveNav(store,fresh);
+          queueFundMovement(store,code,oldDay,now());
+        });
         lastFailure.delete(code);
       } catch {
         if(!active())return;

@@ -61,8 +61,8 @@ export function indexAlerts(store:StoreLike,now:()=>Date,fetchImpl?:typeof fetch
       if(levels.some(level=>levelHit(reading.price,level)))throw new AppError('有档位已经达到，请按当前点位修改方向或数值。',409,'ALREADY_HIT');
       if(input.channelId!==undefined) {
         const channel=typeof input.channelId==='string' && store.get<Channel>('channels',input.channelId);
-        if(!channel || !channel.enabled || channel.kind!=='email' || channel.version!==input.channelVersion)
-          throw new AppError('邮件渠道已变化，请重新选择。',409,'CHANNEL_CHANGED');
+        if(!channel || !channel.enabled || channel.version!==input.channelVersion)
+          throw new AppError('通知渠道已变化，请重新选择。',409,'CHANNEL_CHANGED');
       }
       const armedAt=new Date(Math.max(+at,observationTime(code,reading.asOf))).toISOString();
       return store.put<IndexPlan>('indexPlans',{id:code,generation:randomUUID(),armedAt,

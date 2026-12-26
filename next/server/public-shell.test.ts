@@ -107,3 +107,26 @@ test('explicit reload updates the next normal visit and a rollback removes the c
   await h.dispatch('fetch',{url:root,cache:'reload'}).background;
   assert.equal(h.storage.has(root),false);
 });
+
+test('本机通知只显示通用内容，点击只能打开当前作用域内的通知设置或触发记录',async()=>{
+  const handlers=new Map<string,(e:object)=>void>();
+  const notifications: {title:string;body:string;data:{test:boolean}}[]=[];
+  const opened:string[]=[];
+  runInNewContext(worker,{URL,self:{
+    registration:{scope:root,showNotification:async(title:string,options:object)=>notifications.push({title,...options} as typeof notifications[number])},
+    clients:{openWindow:async(url:string)=>opened.push(url)},
+    addEventListener:(kind:string,listener:(e:object)=>void)=>handlers.set(kind,listener),
+  }});
+  const tasks:Promise<unknown>[]=[];
+  const waitUntil=(work:Promise<unknown>)=>tasks.push(work);
+  for(const value of [true,false]){
+    handlers.get('push')!({data:{json:()=>({title:'private',body:'private',test:value,url:'https://example.org'})},waitUntil});
+    await Promise.all(tasks);
+    const latest=notifications.at(-1)!;
+    assert.doesNotMatch(JSON.stringify(latest),/private|example\.org/);
+    assert.equal(latest.data.test,value);
+    handlers.get('notificationclick')!({notification:{data:{...latest.data,url:'https://example.org'},close:()=>{}},waitUntil});
+    await Promise.all(tasks);
+  }
+  assert.deepEqual(opened,[root+'?notifications=channels',root+'?notifications=records']);
+});
