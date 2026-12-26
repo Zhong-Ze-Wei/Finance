@@ -147,7 +147,7 @@ export function createDeliveryService(options: {
     const plain = `${event.title}\n\n${event.body}\n\n事件编号：${event.id}`;
     if (preview) return { status: 'preview', acceptedAt: now().toISOString(), preview: plain, messageId: `preview:${delivery.id}` };
     if (isPushKind(channel.kind)) {
-      const result = await sendPush(store, channel.kind, channel, event, options.fetchImpl ?? fetch);
+      const result = await sendPush(store, channel.kind, channel, event, options.fetchImpl ?? fetch, now());
       return result.status === 'accepted' ? { ...result, acceptedAt: now().toISOString() } : result;
     }
     if (channel.kind === 'email') {

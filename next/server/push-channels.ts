@@ -1,6 +1,7 @@
 import type { Channel, Delivery, EventRecord, StoreLike } from '../shared/contracts.ts';
 import { briefOnly, channelNames, financeSite, type PushKind } from '../shared/channels.ts';
 import { AppError, textField } from './domain.ts';
+import { mainlandTime } from '../shared/mainland-session.ts';
 import { deviceRequest, parseDevice } from './device-push.ts';
 
 const repair: Record<PushKind, string> = {
@@ -108,7 +109,15 @@ function accepted(kind: PushKind, value: unknown): boolean | undefined {
   return code === (kind === 'wecom' ? 0 : 200);
 }
 
-export async function sendPush(store: StoreLike, kind: PushKind, channel: Channel, event: EventRecord, send: typeof fetch): Promise<Partial<Delivery>> {
+// Do not echo provider messages. They can include the submitted token or request body.
+// https://www.pushplus.plus/doc/guide/code.html asks senders to stop on 900.
+const pushplusLimited: Partial<Delivery> = {
+  status: 'failed', lastError: 'PushPlus 账号受限（900）。该渠道今日暂停，请在官网确认限制解除后再测试。',
+};
+export async function sendPush(store: StoreLike, kind: PushKind, channel: Channel, event: EventRecord, send: typeof fetch, at: Date): Promise<Partial<Delivery>> {
+  const limitId = 'pushplus-limit:' + channel.id;
+  const day = kind === 'pushplus' ? mainlandTime(at.getTime()).date : undefined;
+  if (day && store.get<{ day: string }>('meta', limitId)?.day === day) return pushplusLimited;
   const name = channelNames[kind];
   const unknown: Partial<Delivery> = { status: 'unknown', lastError: name + ' 未返回明确回执，请先核对收件，避免重复发送。' };
   const failed: Partial<Delivery> = { status: 'failed', lastError: name + ' 拒绝了消息。' + repair[kind] };
@@ -142,6 +151,16 @@ export async function sendPush(store: StoreLike, kind: PushKind, channel: Channe
   }
   let data: unknown;
   try { data = await response.json(); } catch { return unknown; }
+  if (kind === 'pushplus') {
+    switch ((data as {code?: unknown} | null)?.code) {
+      case 900:
+        store.put('meta', { id: limitId, day });
+        return pushplusLimited;
+      case 903: return { status: 'failed', lastError: 'PushPlus 令牌无效（903）。请在「一对一推送」复制有效的消息令牌，编辑渠道并重新测试。' };
+      case 905: return { status: 'failed', lastError: 'PushPlus 需要实名认证（905）。请到 PushPlus 官网完成认证后再测试，或改用本机通知。' };
+      case 404: return { status: 'failed', lastError: 'PushPlus 未发送（404）。请检查消息规则是否设置为「未命中时不推送」。' };
+    }
+  }
   const ok = accepted(kind, data);
   return ok === undefined ? unknown : ok ? { status: 'accepted' } : failed;
 }

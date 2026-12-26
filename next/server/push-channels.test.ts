@@ -8,7 +8,7 @@ import { Store } from './store.ts';
 import { createDeliveryService, enqueueEvent, redactChannel, validateChannel } from './notifications.ts';
 import { publicDeviceKey, validateDeviceBinding } from './device-push.ts';
 import { checkMemberChannel } from './member-policy.ts';
-import { matchTelegram, pairingRequest } from './push-channels.ts';
+import { matchTelegram, pairingRequest, sendPush } from './push-channels.ts';
 
 const at = new Date('2026-11-20T12:00:00Z');
 const token = 'x'.repeat(32);
@@ -163,6 +163,34 @@ test('Telegram pairing matches only a fresh private challenge without confirming
   await assert.rejects(match([entry(9,0),entry(4,0)]),/唯一/);
   assert.deepEqual(await match([...ignored,entry(4,10)]),{destination:'4'});
   await assert.rejects(matchTelegram(pairingRequest({secret:bot,phrase}),at,async()=>{throw new Error(bot);}),/无法读取/);
+});
+
+test('PushPlus sends local recovery guidance, never the remote diagnostic or token', async()=>{
+  const channel=validateChannel({kind:'pushplus',config:{secret:token}});
+  for (const [code,hint] of [[903,'令牌无效'],[905,'实名认证'],[404,'消息规则']] as const) {
+    const result=await sendOnce(channel,async()=>Response.json({code,msg:token,data:token}),{test:true});
+    assert.equal(result.status,'failed');
+    assert.ok(result.lastError?.includes(hint));
+    assert.doesNotMatch(JSON.stringify(result),new RegExp(token));
+  }
+});
+
+test('PushPlus 900 stops this channel through Shanghai midnight, even across service instances',async t=>{
+  const store=new Store();t.after(()=>store.close());
+  const channel=validateChannel({kind:'pushplus',config:{secret:token}});
+  const other=validateChannel({kind:'pushplus',config:{secret:'z'.repeat(32)}});
+  const limited=await sendOnce(channel,async()=>Response.json({code:900,data:token}),{store});
+  assert.equal(limited.status,'failed');
+  assert.match(limited.lastError??'',/今日暂停/);
+  assert.ok(!JSON.stringify(store.list('meta')).includes(token));
+  let sent=0;
+  const send=async()=>{sent++;return Response.json({code:200});};
+  const attempt=(c:Channel,at:Date)=>sendPush(store,'pushplus',c,event(c),send,at);
+  assert.equal((await attempt(channel,new Date('2026-11-20T15:59:59Z'))).status,'failed');
+  assert.equal(sent,0);
+  assert.equal((await attempt(other,at)).status,'accepted');
+  assert.equal((await attempt(channel,new Date('2026-11-20T16:00:00Z'))).status,'accepted');
+  assert.equal(sent,2);
 });
 
 test('A pending notification cannot move to a changed destination',async t=>{

@@ -11,7 +11,7 @@
 ### 手机上怎么选
 
 - **本机通知**无需额外账号。用系统浏览器打开 HTTPS 站点。在 iPhone 或 iPad 上用 Safari 分享到主屏幕，再从图标打开并登录，需要 iOS 或 iPadOS 16.4 及以上。授权提示只在你主动连接时出现。锁屏仅提示有更新。换工作区会询问是否换绑，共用设备退出前请停用渠道。[Apple 使用条件](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
-- **微信**可以用 [PushPlus 一对一推送](https://www.pushplus.plus/push1.html)。扫码登录，关注并绑定公众号，生成专用消息令牌，把令牌粘贴进持仓观察。或者在 [Server酱 Turbo](https://sct.ftqq.com/sendkey) 或 [Server酱³](https://sc3.ft07.com/) 绑定接收端，复制 SendKey。公众号规则、发送额度和收费以服务商为准。
+- **微信**可以用 [PushPlus 一对一推送](https://www.pushplus.plus/push1.html)。扫码登录，关注公众号，在 PushPlus 官网完成[实名认证](https://www.pushplus.plus/doc/function/verify.html)。在「新增消息token」创建专用令牌，粘贴进持仓观察。不希望额外实名可选本机通知。或者在 [Server酱 Turbo](https://sct.ftqq.com/sendkey) 或 [Server酱³](https://sc3.ft07.com/) 绑定接收端，复制 SendKey。公众号规则、发送额度和收费以服务商为准。
 - **Bark**适合 iPhone。安装 [Bark](https://bark.day.app/)，允许通知，复制首页的 api.day.app 设备地址，粘贴完整地址或密钥均可。
 - **ntfy**使用 [ntfy.sh](https://ntfy.sh/)。在持仓观察先生成随机主题并复制，到 ntfy 点加号、粘贴并订阅，再返回测试。默认公共主题可被知道名称的人订阅，服务可能缓存消息。使用 16 至 64 位随机名称，只发送通用提示。另一个设备也要订阅时，保存前先复制主题到受信任的地方。
 
@@ -33,5 +33,7 @@
 ## 测试没收到
 
 「服务已受理」只表示服务端接受请求。[PushPlus 的说明](https://www.pushplus.plus/doc/guide/api.html)也区分请求成功和最终送达。检查系统或浏览器权限、免打扰、公众号关注状态、机器人权限、主题、额度和网络。失效的本机订阅可在接收设备编辑并重新连接。
+
+PushPlus 对相同内容有[频次限制](https://www.pushplus.plus/doc/guide/use.html)。多只基金同时波动时，建议再选一个接收渠道，以站内触发记录为准。出现[返回码](https://www.pushplus.plus/doc/guide/code.html) 905 时在 PushPlus 官网完成认证，903 时检查令牌，900 时表示账号受限。收到 900 后持仓观察会暂停该渠道至北京时间当日结束，未发消息不自动补发。服务商实际解限时间以官网为准。
 
 「已生成预览」没有外发。「投递未知」先核对收件，再决定是否重试。30 秒内重复测试可能显示上一次回执。站内的「测试历史」与「提醒 → 触发记录」分开。凭据不会在编辑页回显，留空保留原值。若密钥泄露，在对应平台撤销，再更新渠道并重新测试。

@@ -32,7 +32,7 @@ async function verify(width,height) {
     if(options.method!=='POST')return new Response(null,{status:503});
     calls.push(url.hostname);
     if(url.hostname==='fcm.googleapis.com')return new Response(null,{status:201});
-    if(url.hostname==='www.pushplus.plus')return Response.json({code:401});
+    if(url.hostname==='www.pushplus.plus')return Response.json({code:905});
     throw new Error('Unexpected provider');
   };
   const services = createApplication({store,now,fetchImpl,publicBasePath:mount});
@@ -91,11 +91,12 @@ async function verify(width,height) {
     await click('返回通知渠道');
     await click('添加渠道');
     await click(/微信 · PushPlus/);
+    await page.getByRole('link',{name:'实名认证'}).waitFor();
     await checkLayout();
     const token=randomBytes(16).toString('hex');
     await page.getByLabel('PushPlus 令牌').fill(token);
     await click('保存并测试');
-    await page.getByText(/拒绝了消息/).first().waitFor();
+    await page.getByText(/PushPlus 需要实名认证/).first().waitFor();
     await click('编辑配置');
     assert.equal(await page.getByLabel(/PushPlus 令牌/).inputValue(),'');
     await click('返回通知渠道');

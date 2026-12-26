@@ -14,8 +14,8 @@ function link(label:string, href:string) {
 export function ChannelGuide({ kind }: {kind:ChannelKind}) {
   const steps: Record<ChannelKind, ReactNode[]> = {
     webpush: ['在接收通知的设备上操作。手机可先将持仓观察添加到主屏幕。','点击下方按钮，允许系统通知，再核对锁屏或通知中心。'],
-    pushplus: [<>微信扫码登录 {link('PushPlus 一对一推送','https://www.pushplus.plus/push1.html')}，按页面提示关注并绑定公众号。</>,
-      '创建专用消息令牌或复制已有 token，粘贴到下方。测试后请在微信里查看。'],
+    pushplus: [<>微信扫码登录 {link('PushPlus 一对一推送','https://www.pushplus.plus/push1.html')}，关注公众号并在官网完成{link('实名认证','https://www.pushplus.plus/doc/function/verify.html')}。</>,
+      <>在官网点「新增消息token」，复制令牌到下方，测试后在微信核对。{link('相同内容有频次限制','https://www.pushplus.plus/doc/guide/use.html')}，密集提醒建议同时选本机通知。</>],
     serverchan: [<>打开 {link('Server酱 Turbo','https://sct.ftqq.com/sendkey')} 或 {link('Server酱³','https://sc3.ft07.com/')}，登录并绑定接收方式。</>,
       '复制 SendKey。粘贴后发送测试，到绑定的微信或应用中核对。'],
     bark: [<>在 iPhone 安装 {link('Bark','https://bark.day.app/')}，打开并允许通知。</>, '复制首页的 api.day.app 推送地址，直接粘贴即可，不用手动截取密钥。'],

@@ -51,7 +51,7 @@ export function ChannelForm({ channel, initialKind, onClose, onSaved, backLabel 
           <p>{testing?'正在请求测试回执…':result.error || testResultText(result.delivery,saved.kind==='email')}</p>
           {result.reused && <p>30 秒内使用同一条测试，未重复发送。</p>}
         </div>
-        {!testing && <p>{problem?'渠道配置已保存。请核对接收方和权限，再编辑重试。':
+        {!testing && <p>{problem?'配置已保存。请先检查接收端和测试历史，避免重复发送。':
           '接下来，在持仓波动、指数点位、提醒规则或定时报告里选中此渠道并保存。已有提醒不会自动改发。'}</p>}
         <div className="modal__actions">
           <button type="button" disabled={testing} className="button" onClick={()=>show(undefined)}>编辑配置</button>

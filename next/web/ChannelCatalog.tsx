@@ -8,7 +8,7 @@ import { ChannelAccess } from './channel-access.ts';
 
 const catalog: Record<ChannelKind, {icon:LucideIcon; hint:string; color:string}> = {
   webpush: { icon: BellRing, hint: '免注册，手机或电脑直接收', color: 'var(--accent)' },
-  pushplus: { icon: MessageCircle, hint: '微信扫码，复制一枚令牌', color: '#25985c' },
+  pushplus: { icon: MessageCircle, hint: '公众号接收，需在 PushPlus 实名', color: '#25985c' },
   email: { icon: Mail, hint: '邮箱授权码或 EmailJS', color: '#4882c4' },
   serverchan: { icon: Radio, hint: '支持 Turbo 和 Server酱³', color: '#cc7634' },
   bark: { icon: Smartphone, hint: 'iPhone 专用推送', color: '#b08033' },
